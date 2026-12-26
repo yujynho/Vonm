@@ -1355,8 +1355,18 @@ fun ActorScreen(
             }.orEmpty()
         }.ifBlank { null }
 
+        val isManualActor = currentSavedEntity.stashDbId.isNullOrBlank() &&
+            !isPornhubMode &&
+            (performer.id.isBlank() ||
+                performer.id.equals(currentSavedEntity.id, ignoreCase = true) ||
+                performer.id.startsWith("actor_", ignoreCase = true))
+
         val targetEntity = currentSavedEntity.copy(
-            stashDbId = currentSavedEntity.stashDbId?.takeIf { it.isNotBlank() } ?: cleanFallbackStashDbId
+            stashDbId = if (isManualActor) {
+                null
+            } else {
+                currentSavedEntity.stashDbId?.takeIf { it.isNotBlank() } ?: cleanFallbackStashDbId
+            }
         )
         val effectiveIsJavStash = targetEntity.isJavStash || isJavStash
 
@@ -1368,7 +1378,7 @@ fun ActorScreen(
             actor = targetEntity,
             stashDbApiKey = activeApiKey,
             existingNames = allActors.map { it.name },
-            showDeleteOption = true,
+            showDeleteOption = isManualActor,
             onDismiss = { showEditDialog = false },
             onSave = { updated ->
                 customEditedActorId = updated.id

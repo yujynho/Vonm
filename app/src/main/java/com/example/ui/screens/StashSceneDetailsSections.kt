@@ -339,15 +339,7 @@ internal fun SceneDetailsHeroSection(
 
         if (!isThisHeroOccupied) {
             val pornhubHdCoverState = LocalPornhubHdCoverState.current
-            val hdHeroOverride = remember(
-                isPornhubScene,
-                pornhubHdCoverState.hdCoversByViewKey,
-                currentScene.id,
-                currentScene.studioUrl,
-                currentScene.sceneUrls
-            ) {
-                if (isPornhubScene) pornhubHdCoverState.resolveHdCover(currentScene) else null
-            }
+            val hdHeroOverride = pornhubHdCoverState.rememberHdCover(currentScene, enabled = isPornhubScene)
             val scenePrimaryHeroUrl = currentScene.coverUrl?.trim().orEmpty()
             val primaryHeroUrl = hdHeroOverride?.takeIf { it.isNotBlank() } ?: scenePrimaryHeroUrl
             val fallbackHeroUrl = remember(primaryHeroUrl, scenePrimaryHeroUrl, currentScene.fallbackCoverUrl) {

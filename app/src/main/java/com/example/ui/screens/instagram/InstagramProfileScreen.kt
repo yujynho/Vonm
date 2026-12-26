@@ -3,8 +3,21 @@ package com.example.ui.screens.instagram
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +25,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,6 +44,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -48,6 +63,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalContext
@@ -67,7 +83,6 @@ import com.example.ui.components.SafeScreenBackHandler
 import com.example.ui.components.SettingsCircleIconButton
 import com.example.ui.components.SettingsColors
 import com.example.ui.components.SettingsTokens
-import com.example.ui.components.SlidingCapsuleTabBar
 import com.example.ui.components.rememberSettingsColors
 import com.example.ui.theme.LocalAccentColor
 import com.example.ui.theme.LocalBetaTestPrivacy
@@ -103,8 +118,22 @@ fun InstagramProfileScreen(
     val profileState = profileMap[profileKey] ?: profileMap[rawKey] ?: InstagramProfileUiState(username = profileKey)
 
     var selectedTabIndex by rememberSaveable(profileKey) { mutableIntStateOf(0) }
+    var prevTabIndex by remember(profileKey) { mutableIntStateOf(0) }
     var activePostViewerId by rememberSaveable(profileKey) { mutableStateOf<String?>(null) }
     var showLoginSheet by rememberSaveable { mutableStateOf(false) }
+
+    val tabContentAlpha = remember { Animatable(1f) }
+    val tabContentOffsetX = remember { Animatable(0f) }
+    LaunchedEffect(selectedTabIndex) {
+        if (selectedTabIndex != prevTabIndex) {
+            val dir = if (selectedTabIndex > prevTabIndex) 1f else -1f
+            prevTabIndex = selectedTabIndex
+            tabContentAlpha.snapTo(0.25f)
+            tabContentOffsetX.snapTo(36f * dir)
+            tabContentAlpha.animateTo(1f, AppMotion.DefaultFloatSpec)
+            tabContentOffsetX.animateTo(0f, AppMotion.DefaultFloatSpec)
+        }
+    }
 
     val displayedPosts = remember(profileState.posts, profileState.reels, selectedTabIndex) {
         if (selectedTabIndex == 1) profileState.reels else profileState.posts
@@ -383,20 +412,91 @@ fun InstagramProfileScreen(
                                         }
                                     }
                                 }
+                            }
+                        }
 
-                                SlidingCapsuleTabBar(
-                                    tabs = remember {
-                                        listOf(
-                                            "Posts" to AppIconRole.GALLERY,
-                                            "Reels" to AppIconRole.VIDEO_LIBRARY
+                        // Flat edge-to-edge Posts / Reels underline switcher matching OnlyHaven Creator Details
+                        item(key = "profile_tabs", span = { GridItemSpan(maxLineSpan) }) {
+                            val indicatorBias by animateFloatAsState(
+                                targetValue = if (selectedTabIndex == 0) -1f else 1f,
+                                animationSpec = AppMotion.DefaultFloatSpec,
+                                label = "ig_profile_tab_indicator_bias"
+                            )
+                            val postsTabColor by animateColorAsState(
+                                targetValue = if (selectedTabIndex == 0) accent else colors.textSecondary,
+                                animationSpec = AppMotion.DefaultColorSpec,
+                                label = "ig_posts_tab_color"
+                            )
+                            val reelsTabColor by animateColorAsState(
+                                targetValue = if (selectedTabIndex == 1) accent else colors.textSecondary,
+                                animationSpec = AppMotion.DefaultColorSpec,
+                                label = "ig_reels_tab_color"
+                            )
+
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                ) {
+                                    Row(modifier = Modifier.fillMaxSize()) {
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight()
+                                                .clickable(
+                                                    interactionSource = remember { MutableInteractionSource() },
+                                                    indication = null,
+                                                    onClick = { selectedTabIndex = 0 }
+                                                )
+                                                .testTag("instagram_profile_tab_0"),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = "Posts",
+                                                fontWeight = if (selectedTabIndex == 0) FontWeight.Bold else FontWeight.SemiBold,
+                                                color = postsTabColor,
+                                                fontSize = 14.sp
+                                            )
+                                        }
+
+                                        Box(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .fillMaxHeight()
+                                                .clickable(
+                                                    interactionSource = remember { MutableInteractionSource() },
+                                                    indication = null,
+                                                    onClick = { selectedTabIndex = 1 }
+                                                )
+                                                .testTag("instagram_profile_tab_1"),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = "Reels",
+                                                fontWeight = if (selectedTabIndex == 1) FontWeight.Bold else FontWeight.SemiBold,
+                                                color = reelsTabColor,
+                                                fontSize = 14.sp
+                                            )
+                                        }
+                                    }
+
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(3.dp)
+                                            .align(Alignment.BottomCenter)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(0.5f)
+                                                .fillMaxHeight()
+                                                .align(BiasAlignment(indicatorBias, 0f))
+                                                .background(accent)
                                         )
-                                    },
-                                    selectedIndex = selectedTabIndex,
-                                    onSelectTab = { selectedTabIndex = it },
-                                    colors = colors,
-                                    testTagPrefix = "instagram_profile_tab",
-                                    contentPadding = PaddingValues(top = 2.dp, bottom = 0.dp)
-                                )
+                                    }
+                                }
+                                HorizontalDivider(color = colors.divider)
                             }
                         }
                     }
@@ -504,7 +604,17 @@ fun InstagramProfileScreen(
                                 post = post,
                                 colors = colors,
                                 blurCovers = appSettings.blurCovers,
-                                onClick = { activePostViewerId = post.id }
+                                onClick = { activePostViewerId = post.id },
+                                modifier = Modifier
+                                    .animateItem(
+                                        fadeInSpec = AppMotion.DefaultFloatSpec,
+                                        placementSpec = AppMotion.DefaultIntOffsetSpec,
+                                        fadeOutSpec = AppMotion.DefaultFloatSpec
+                                    )
+                                    .graphicsLayer {
+                                        alpha = tabContentAlpha.value
+                                        translationX = tabContentOffsetX.value
+                                    }
                             )
                         }
                     }
@@ -640,53 +750,95 @@ fun InstagramProfileScreen(
         }
 
         val viewerId = activePostViewerId
-        if (viewerId != null && displayedPosts.isNotEmpty()) {
-            InstagramFeedPostBrowser(
-                posts = displayedPosts,
-                initialPostId = viewerId,
-                title = if (selectedTabIndex == 1) {
-                    stringResource(R.string.instagram_tab_reels)
-                } else {
-                    stringResource(R.string.instagram_tab_posts)
-                },
-                session = hubState.session,
-                colors = colors,
-                accent = accent,
-                blurCovers = appSettings.blurCovers,
-                togglingSaveIds = hubState.togglingSaveIds,
-                onOpenProfile = { nextUsername ->
-                    activePostViewerId = null
-                    if (!nextUsername.equals(profileKey, ignoreCase = true)) {
-                        onOpenProfile(nextUsername)
-                    }
-                },
-                onToggleBookmark = { igViewModel.toggleBookmark(it) },
-                onUpgradeMedia = { igViewModel.upgradePostMediaIfNeeded(it) },
-                onDismiss = { activePostViewerId = null }
-            )
+        var retainedViewerId by remember { mutableStateOf<String?>(null) }
+        var retainedViewerPosts by remember { mutableStateOf<List<com.example.network.InstagramPost>>(emptyList()) }
+        var retainedViewerTitle by remember { mutableStateOf("") }
+        val activeViewerTitle = if (selectedTabIndex == 1) {
+            stringResource(R.string.instagram_tab_reels)
+        } else {
+            stringResource(R.string.instagram_tab_posts)
+        }
+        LaunchedEffect(viewerId, displayedPosts, activeViewerTitle) {
+            if (viewerId != null && displayedPosts.isNotEmpty()) {
+                retainedViewerId = viewerId
+                retainedViewerPosts = displayedPosts
+                retainedViewerTitle = activeViewerTitle
+            }
+        }
+        AnimatedVisibility(
+            visible = viewerId != null && displayedPosts.isNotEmpty(),
+            enter = slideInVertically(AppMotion.DefaultIntOffsetSpec) { (it * 0.08f).toInt() } +
+                fadeIn(AppMotion.DefaultFloatSpec),
+            exit = slideOutVertically(AppMotion.DefaultIntOffsetSpec) { (it * 0.08f).toInt() } +
+                fadeOut(AppMotion.DefaultFloatSpec),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            val activeId = viewerId ?: retainedViewerId
+            val activePosts = if (displayedPosts.isNotEmpty()) displayedPosts else retainedViewerPosts
+            val activeTitle = if (displayedPosts.isNotEmpty()) activeViewerTitle else retainedViewerTitle
+            if (activeId != null && activePosts.isNotEmpty()) {
+                InstagramFeedPostBrowser(
+                    posts = activePosts,
+                    initialPostId = activeId,
+                    title = activeTitle,
+                    session = hubState.session,
+                    colors = colors,
+                    accent = accent,
+                    blurCovers = appSettings.blurCovers,
+                    togglingSaveIds = hubState.togglingSaveIds,
+                    onOpenProfile = { nextUsername ->
+                        activePostViewerId = null
+                        if (!nextUsername.equals(profileKey, ignoreCase = true)) {
+                            onOpenProfile(nextUsername)
+                        }
+                    },
+                    onToggleBookmark = { igViewModel.toggleBookmark(it) },
+                    onUpgradeMedia = { igViewModel.upgradePostMediaIfNeeded(it) },
+                    onDismiss = { activePostViewerId = null }
+                )
+            }
         }
 
-        val storyReel = hubState.activeStoryReel
-        if (storyReel != null) {
-            InstagramStoryViewer(
-                reel = storyReel,
-                items = hubState.activeStoryItems,
-                isLoading = hubState.isLoadingStoryItems,
-                errorMessage = hubState.storyError,
-                session = hubState.session,
-                colors = colors,
-                blurCovers = appSettings.blurCovers,
-                onRetry = { igViewModel.retryActiveStory() },
-                onNextReel = { igViewModel.openNextStoryReel() },
-                onUpgradeStoryMedia = { userId, item -> igViewModel.upgradeStoryMediaIfNeeded(userId, item) },
-                onOpenProfile = { nextUsername ->
-                    igViewModel.dismissStoryViewer()
-                    if (!nextUsername.equals(profileKey, ignoreCase = true)) {
-                        onOpenProfile(nextUsername)
-                    }
-                },
-                onDismiss = { igViewModel.dismissStoryViewer() }
-            )
+        var retainedStoryReel by remember { mutableStateOf<com.example.network.InstagramStoryReel?>(null) }
+        var retainedStoryItems by remember { mutableStateOf<List<com.example.network.InstagramStoryItem>>(emptyList()) }
+        LaunchedEffect(hubState.activeStoryReel, hubState.activeStoryItems) {
+            val liveReel = hubState.activeStoryReel
+            if (liveReel != null) {
+                retainedStoryReel = liveReel
+                retainedStoryItems = hubState.activeStoryItems
+            }
+        }
+        AnimatedVisibility(
+            visible = hubState.activeStoryReel != null,
+            enter = scaleIn(initialScale = 0.94f, animationSpec = AppMotion.DefaultFloatSpec) +
+                fadeIn(AppMotion.DefaultFloatSpec),
+            exit = scaleOut(targetScale = 0.94f, animationSpec = AppMotion.DefaultFloatSpec) +
+                fadeOut(AppMotion.DefaultFloatSpec),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            val viewerReel = hubState.activeStoryReel ?: retainedStoryReel
+            val viewerItems = if (hubState.activeStoryReel != null) hubState.activeStoryItems else retainedStoryItems
+            if (viewerReel != null) {
+                InstagramStoryViewer(
+                    reel = viewerReel,
+                    items = viewerItems,
+                    isLoading = hubState.isLoadingStoryItems,
+                    errorMessage = hubState.storyError,
+                    session = hubState.session,
+                    colors = colors,
+                    blurCovers = appSettings.blurCovers,
+                    onRetry = { igViewModel.retryActiveStory() },
+                    onNextReel = { igViewModel.openNextStoryReel() },
+                    onUpgradeStoryMedia = { userId, item -> igViewModel.upgradeStoryMediaIfNeeded(userId, item) },
+                    onOpenProfile = { nextUsername ->
+                        igViewModel.dismissStoryViewer()
+                        if (!nextUsername.equals(profileKey, ignoreCase = true)) {
+                            onOpenProfile(nextUsername)
+                        }
+                    },
+                    onDismiss = { igViewModel.dismissStoryViewer() }
+                )
+            }
         }
 
         if (showLoginSheet) {

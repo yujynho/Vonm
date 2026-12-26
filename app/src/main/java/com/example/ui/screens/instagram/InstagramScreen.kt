@@ -5,9 +5,14 @@ import android.content.ContextWrapper
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -124,6 +129,7 @@ fun InstagramScreen(
     val state by igViewModel.hubState.collectAsStateWithLifecycle()
     val appSettings by mainViewModel.settings.collectAsStateWithLifecycle()
     val supabaseState by mainViewModel.supabaseSyncState.collectAsStateWithLifecycle()
+    val cloudSyncStatus by mainViewModel.instagramCloudSyncStatus.collectAsStateWithLifecycle()
     val colors = rememberSettingsColors()
     val accent = LocalAccentColor.current
     val context = LocalContext.current
@@ -186,18 +192,25 @@ fun InstagramScreen(
         onBack = onBack
     )
 
-    LaunchedEffect(state.session.isLoggedIn) {
+    LaunchedEffect(
+        state.session.isLoggedIn,
+        state.session.sessionId,
+        state.session.csrfToken,
+        state.session.username,
+        supabaseState.isAuthenticated
+    ) {
         if (state.session.isLoggedIn) {
             igViewModel.ensureInitialLoad()
+            if (supabaseState.isAuthenticated) {
+                mainViewModel.autoBackupInstagramSessionToSupabase()
+            }
+        } else if (supabaseState.isAuthenticated) {
+            mainViewModel.refreshInstagramCloudSyncStatus()
         }
     }
 
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val subtitleText = when {
-        state.session.isLoggedIn && state.session.username.isNotBlank() -> "@${state.session.username}"
-        state.session.isLoggedIn -> "Web session active"
-        else -> "Sign in via Web"
-    }
+    val subtitleText: String? = if (!state.session.isLoggedIn) "Sign in via Web" else null
 
     val allowInlineVideo = activePostViewer == null &&
         state.activeStoryReel == null &&
@@ -283,16 +296,18 @@ fun InstagramScreen(
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
-                                        Text(
-                                            text = subtitleText,
-                                            style = MaterialTheme.typography.bodySmall.copy(
-                                                fontSize = 11.5.sp,
-                                                fontWeight = FontWeight.Medium
-                                            ),
-                                            color = if (state.session.isLoggedIn) accent else colors.textSecondary,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                        if (subtitleText != null) {
+                                            Text(
+                                                text = subtitleText,
+                                                style = MaterialTheme.typography.bodySmall.copy(
+                                                    fontSize = 11.5.sp,
+                                                    fontWeight = FontWeight.Medium
+                                                ),
+                                                color = colors.textSecondary,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
                                     }
                                     HeaderActionIconButton(
                                         onClick = onOpenSaved,
@@ -324,22 +339,7 @@ fun InstagramScreen(
                                         onClick = { showAccountSheet = true },
                                         containerColor = colors.buttonContainer,
                                         colors = colors,
-                                        modifier = Modifier.testTag("instagram_account_button"),
-                                        overlay = if (state.session.isLoggedIn) {
-                                            { circles ->
-                                                Box(
-                                                    modifier = Modifier
-                                                        .align(Alignment.TopEnd)
-                                                        .offset(
-                                                            x = if (circles) (-8).dp else (-10).dp,
-                                                            y = if (circles) 8.dp else 10.dp
-                                                        )
-                                                        .size(7.dp)
-                                                        .clip(CircleShape)
-                                                        .background(accent)
-                                                )
-                                            }
-                                        } else null
+                                        modifier = Modifier.testTag("instagram_account_button")
                                     ) { iconSize, _ ->
                                         Icon(
                                             imageVector = appIcon(AppIconRole.ACTOR),
@@ -362,89 +362,140 @@ fun InstagramScreen(
                     .navigationBarsPadding()
                     .clipToBounds()
             ) {
-                if (!state.session.isLoggedIn) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = SettingsTokens.PageGutter, vertical = 28.dp),
-                        contentAlignment = Alignment.TopCenter
-                    ) {
-                        InstagramNoticeCard(
-                            title = "Connect Instagram",
-                            subtitle = "Sign in through Instagram Web to browse your Feed, Stories, Actor Profiles, and account Bookmarks (Saved).",
-                            actionLabel = stringResource(R.string.instagram_sign_in_web),
-                            onAction = {
-                                loginInitialUrl = InstagramClient.LOGIN_URL
-                                showLoginSheet = true
-                            },
+                AnimatedContent(
+                    targetState = state.session.isLoggedIn,
+                    transitionSpec = {
+                        (fadeIn(AppMotion.DefaultFloatSpec) +
+                            slideInVertically(AppMotion.DefaultIntOffsetSpec) { (it * 0.04f).toInt() }) togetherWith
+                            (fadeOut(AppMotion.DefaultFloatSpec) +
+                                slideOutVertically(AppMotion.DefaultIntOffsetSpec) { -(it * 0.04f).toInt() })
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                    label = "instagram_auth_feed_transition"
+                ) { loggedIn ->
+                    if (!loggedIn) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = SettingsTokens.PageGutter, vertical = 28.dp),
+                            contentAlignment = Alignment.TopCenter
+                        ) {
+                            InstagramNoticeCard(
+                                title = "Connect Instagram",
+                                subtitle = "Sign in through Instagram Web to browse your Feed, Stories, Actor Profiles, and account Bookmarks (Saved).",
+                                actionLabel = stringResource(R.string.instagram_sign_in_web),
+                                onAction = {
+                                    loginInitialUrl = InstagramClient.LOGIN_URL
+                                    showLoginSheet = true
+                                },
+                                colors = colors,
+                                useInstagramIcon = true,
+                                modifier = Modifier.widthIn(max = 520.dp)
+                            )
+                        }
+                    } else {
+                        InstagramFeedTabContent(
+                            state = state,
                             colors = colors,
-                            useInstagramIcon = true,
-                            modifier = Modifier.widthIn(max = 520.dp)
+                            accent = accent,
+                            blurCovers = appSettings.blurCovers,
+                            allowInlineVideo = allowInlineVideo,
+                            onRefresh = { igViewModel.refreshFeedAndStories(force = true) },
+                            onRetryStories = { igViewModel.refreshStoriesOnly() },
+                            onLoadMore = { igViewModel.loadMoreFeed() },
+                            onOpenStory = { reel -> igViewModel.openStoryForUser(reel.user, reel) },
+                            onOpenProfile = onOpenProfile,
+                            onOpenPost = { activePostViewerId = it.id },
+                            onToggleBookmark = { igViewModel.toggleBookmark(it) },
+                            onUpgradeMedia = { igViewModel.upgradePostMediaIfNeeded(it) },
+                            onReAuth = {
+                                loginInitialUrl = state.feedIssue.challengeUrl.ifBlank { InstagramClient.LOGIN_URL }
+                                showLoginSheet = true
+                            }
                         )
                     }
-                } else {
-                    InstagramFeedTabContent(
-                        state = state,
-                        colors = colors,
-                        accent = accent,
-                        blurCovers = appSettings.blurCovers,
-                        allowInlineVideo = allowInlineVideo,
-                        onRefresh = { igViewModel.refreshFeedAndStories(force = true) },
-                        onRetryStories = { igViewModel.refreshStoriesOnly() },
-                        onLoadMore = { igViewModel.loadMoreFeed() },
-                        onOpenStory = { reel -> igViewModel.openStoryForUser(reel.user, reel) },
-                        onOpenProfile = onOpenProfile,
-                        onOpenPost = { activePostViewerId = it.id },
-                        onToggleBookmark = { igViewModel.toggleBookmark(it) },
-                        onUpgradeMedia = { igViewModel.upgradePostMediaIfNeeded(it) },
-                        onReAuth = {
-                            loginInitialUrl = state.feedIssue.challengeUrl.ifBlank { InstagramClient.LOGIN_URL }
-                            showLoginSheet = true
-                        }
-                    )
                 }
             }
         }
 
-        if (activePostViewer != null) {
-            LaunchedEffect(activePostViewer.id) {
-                igViewModel.upgradePostMediaIfNeeded(activePostViewer)
+        // Retain last non-null post during exit transition for smooth fade/scale out
+        var retainedPostViewer by remember { mutableStateOf<InstagramPost?>(null) }
+        LaunchedEffect(activePostViewer) {
+            if (activePostViewer != null) retainedPostViewer = activePostViewer
+        }
+        AnimatedVisibility(
+            visible = activePostViewer != null,
+            enter = scaleIn(
+                initialScale = AppMotion.ViewerScaleStart,
+                animationSpec = AppMotion.DefaultFloatSpec
+            ) + fadeIn(AppMotion.DefaultFloatSpec),
+            exit = scaleOut(
+                targetScale = AppMotion.ViewerScaleStart,
+                animationSpec = AppMotion.DefaultFloatSpec
+            ) + fadeOut(AppMotion.DefaultFloatSpec),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            val viewerPost = activePostViewer ?: retainedPostViewer
+            if (viewerPost != null) {
+                LaunchedEffect(viewerPost.id) {
+                    igViewModel.upgradePostMediaIfNeeded(viewerPost)
+                }
+                InstagramPostDetailViewer(
+                    post = viewerPost,
+                    session = state.session,
+                    colors = colors,
+                    accent = accent,
+                    blurCovers = appSettings.blurCovers,
+                    isTogglingBookmark = viewerPost.id in state.togglingSaveIds,
+                    onOpenProfile = { username ->
+                        activePostViewerId = null
+                        onOpenProfile(username)
+                    },
+                    onToggleBookmark = { igViewModel.toggleBookmark(it) },
+                    onDismiss = { activePostViewerId = null }
+                )
             }
-            InstagramPostDetailViewer(
-                post = activePostViewer,
-                session = state.session,
-                colors = colors,
-                accent = accent,
-                blurCovers = appSettings.blurCovers,
-                isTogglingBookmark = activePostViewer.id in state.togglingSaveIds,
-                onOpenProfile = { username ->
-                    activePostViewerId = null
-                    onOpenProfile(username)
-                },
-                onToggleBookmark = { igViewModel.toggleBookmark(it) },
-                onDismiss = { activePostViewerId = null }
-            )
         }
 
-        val storyReel = state.activeStoryReel
-        if (storyReel != null) {
-            InstagramStoryViewer(
-                reel = storyReel,
-                items = state.activeStoryItems,
-                isLoading = state.isLoadingStoryItems,
-                errorMessage = state.storyError,
-                session = state.session,
-                colors = colors,
-                blurCovers = appSettings.blurCovers,
-                onRetry = { igViewModel.retryActiveStory() },
-                onNextReel = { igViewModel.openNextStoryReel() },
-                onUpgradeStoryMedia = { userId, item -> igViewModel.upgradeStoryMediaIfNeeded(userId, item) },
-                onOpenProfile = { username ->
-                    igViewModel.dismissStoryViewer()
-                    onOpenProfile(username)
-                },
-                onDismiss = { igViewModel.dismissStoryViewer() }
-            )
+        // Retain last non-null story reel & items during exit transition for smooth scale/fade out
+        var retainedStoryReel by remember { mutableStateOf<com.example.network.InstagramStoryReel?>(null) }
+        var retainedStoryItems by remember { mutableStateOf<List<com.example.network.InstagramStoryItem>>(emptyList()) }
+        LaunchedEffect(state.activeStoryReel, state.activeStoryItems) {
+            val liveReel = state.activeStoryReel
+            if (liveReel != null) {
+                retainedStoryReel = liveReel
+                retainedStoryItems = state.activeStoryItems
+            }
+        }
+        AnimatedVisibility(
+            visible = state.activeStoryReel != null,
+            enter = scaleIn(initialScale = 0.94f, animationSpec = AppMotion.DefaultFloatSpec) +
+                fadeIn(AppMotion.DefaultFloatSpec),
+            exit = scaleOut(targetScale = 0.94f, animationSpec = AppMotion.DefaultFloatSpec) +
+                fadeOut(AppMotion.DefaultFloatSpec),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            val viewerReel = state.activeStoryReel ?: retainedStoryReel
+            val viewerItems = if (state.activeStoryReel != null) state.activeStoryItems else retainedStoryItems
+            if (viewerReel != null) {
+                InstagramStoryViewer(
+                    reel = viewerReel,
+                    items = viewerItems,
+                    isLoading = state.isLoadingStoryItems,
+                    errorMessage = state.storyError,
+                    session = state.session,
+                    colors = colors,
+                    blurCovers = appSettings.blurCovers,
+                    onRetry = { igViewModel.retryActiveStory() },
+                    onNextReel = { igViewModel.openNextStoryReel() },
+                    onUpgradeStoryMedia = { userId, item -> igViewModel.upgradeStoryMediaIfNeeded(userId, item) },
+                    onOpenProfile = { username ->
+                        igViewModel.dismissStoryViewer()
+                        onOpenProfile(username)
+                    },
+                    onDismiss = { igViewModel.dismissStoryViewer() }
+                )
+            }
         }
 
         if (showLoginSheet) {
@@ -476,8 +527,9 @@ fun InstagramScreen(
             onSignOut = { igViewModel.signOut() },
             onDismiss = { showAccountSheet = false },
             isSupabaseAuthenticated = supabaseState.isAuthenticated,
-            hasCloudBackup = mainViewModel.hasCloudInstagramSessionBackup(),
-            onBackupToCloud = { passphrase -> mainViewModel.backupInstagramSessionToSupabase(passphrase) },
+            cloudSyncStatus = cloudSyncStatus,
+            onRetryAutoBackup = { mainViewModel.autoBackupInstagramSessionToSupabase(force = true) },
+            onAutoRestoreFromCloud = { mainViewModel.autoRestoreInstagramSessionFromSupabase() },
             onRestoreFromCloud = { passphrase -> mainViewModel.restoreInstagramSessionFromSupabase(passphrase) },
             onRemoveFromCloud = { mainViewModel.removeInstagramSessionFromSupabase() },
             onCloudSessionRestored = { restored -> igViewModel.onWebSessionCaptured(restored, refreshFeed = true) }
@@ -515,11 +567,7 @@ fun InstagramSavedScreen(
     }
 
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val subtitleText = if (state.session.isLoggedIn && state.session.username.isNotBlank()) {
-        "@${state.session.username}"
-    } else {
-        "Instagram Bookmarks"
-    }
+    val subtitleText = "Instagram Bookmarks"
 
     Box(modifier = modifier.fillMaxSize()) {
         Scaffold(
@@ -573,7 +621,7 @@ fun InstagramSavedScreen(
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Medium
                                 ),
-                                color = if (state.session.isLoggedIn) accent else colors.textSecondary,
+                                color = colors.textSecondary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -589,62 +637,93 @@ fun InstagramSavedScreen(
                     .navigationBarsPadding()
                     .clipToBounds()
             ) {
-                if (!state.session.isLoggedIn) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = SettingsTokens.PageGutter, vertical = 28.dp),
-                        contentAlignment = Alignment.TopCenter
-                    ) {
-                        InstagramNoticeCard(
-                            title = "Connect Instagram",
-                            subtitle = "Sign in through Instagram Web to view your saved bookmarks.",
-                            actionLabel = stringResource(R.string.instagram_sign_in_web),
-                            onAction = {
-                                loginInitialUrl = InstagramClient.LOGIN_URL
-                                showLoginSheet = true
-                            },
+                AnimatedContent(
+                    targetState = state.session.isLoggedIn,
+                    transitionSpec = {
+                        (fadeIn(AppMotion.DefaultFloatSpec) +
+                            slideInVertically(AppMotion.DefaultIntOffsetSpec) { (it * 0.04f).toInt() }) togetherWith
+                            (fadeOut(AppMotion.DefaultFloatSpec) +
+                                slideOutVertically(AppMotion.DefaultIntOffsetSpec) { -(it * 0.04f).toInt() })
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                    label = "instagram_saved_auth_transition"
+                ) { loggedIn ->
+                    if (!loggedIn) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = SettingsTokens.PageGutter, vertical = 28.dp),
+                            contentAlignment = Alignment.TopCenter
+                        ) {
+                            InstagramNoticeCard(
+                                title = "Connect Instagram",
+                                subtitle = "Sign in through Instagram Web to view your saved bookmarks.",
+                                actionLabel = stringResource(R.string.instagram_sign_in_web),
+                                onAction = {
+                                    loginInitialUrl = InstagramClient.LOGIN_URL
+                                    showLoginSheet = true
+                                },
+                                colors = colors,
+                                useInstagramIcon = true,
+                                modifier = Modifier.widthIn(max = 520.dp)
+                            )
+                        }
+                    } else {
+                        InstagramSavedTabContent(
+                            state = state,
                             colors = colors,
-                            useInstagramIcon = true,
-                            modifier = Modifier.widthIn(max = 520.dp)
+                            blurCovers = appSettings.blurCovers,
+                            onRefresh = { igViewModel.refreshSaved(force = true) },
+                            onLoadMore = { igViewModel.loadMoreSaved() },
+                            onOpenPost = { activePostViewerId = it.id },
+                            onReAuth = {
+                                loginInitialUrl = state.savedIssue.challengeUrl.ifBlank { InstagramClient.LOGIN_URL }
+                                showLoginSheet = true
+                            }
                         )
                     }
-                } else {
-                    InstagramSavedTabContent(
-                        state = state,
-                        colors = colors,
-                        blurCovers = appSettings.blurCovers,
-                        onRefresh = { igViewModel.refreshSaved(force = true) },
-                        onLoadMore = { igViewModel.loadMoreSaved() },
-                        onOpenPost = { activePostViewerId = it.id },
-                        onReAuth = {
-                            loginInitialUrl = state.savedIssue.challengeUrl.ifBlank { InstagramClient.LOGIN_URL }
-                            showLoginSheet = true
-                        }
-                    )
                 }
             }
         }
 
         val viewerId = activePostViewerId
-        if (viewerId != null && state.savedPosts.isNotEmpty()) {
-            InstagramFeedPostBrowser(
-                posts = state.savedPosts,
-                initialPostId = viewerId,
-                title = stringResource(R.string.instagram_saved_title),
-                session = state.session,
-                colors = colors,
-                accent = accent,
-                blurCovers = appSettings.blurCovers,
-                togglingSaveIds = state.togglingSaveIds,
-                onOpenProfile = { username ->
-                    activePostViewerId = null
-                    onOpenProfile(username)
-                },
-                onToggleBookmark = { igViewModel.toggleBookmark(it) },
-                onUpgradeMedia = { igViewModel.upgradePostMediaIfNeeded(it) },
-                onDismiss = { activePostViewerId = null }
-            )
+        var retainedSavedViewerId by remember { mutableStateOf<String?>(null) }
+        var retainedSavedPosts by remember { mutableStateOf<List<InstagramPost>>(emptyList()) }
+        LaunchedEffect(viewerId, state.savedPosts) {
+            if (viewerId != null && state.savedPosts.isNotEmpty()) {
+                retainedSavedViewerId = viewerId
+                retainedSavedPosts = state.savedPosts
+            }
+        }
+        AnimatedVisibility(
+            visible = viewerId != null && state.savedPosts.isNotEmpty(),
+            enter = slideInVertically(AppMotion.DefaultIntOffsetSpec) { (it * 0.08f).toInt() } +
+                fadeIn(AppMotion.DefaultFloatSpec),
+            exit = slideOutVertically(AppMotion.DefaultIntOffsetSpec) { (it * 0.08f).toInt() } +
+                fadeOut(AppMotion.DefaultFloatSpec),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            val activeId = viewerId ?: retainedSavedViewerId
+            val activePosts = if (state.savedPosts.isNotEmpty()) state.savedPosts else retainedSavedPosts
+            if (activeId != null && activePosts.isNotEmpty()) {
+                InstagramFeedPostBrowser(
+                    posts = activePosts,
+                    initialPostId = activeId,
+                    title = stringResource(R.string.instagram_saved_title),
+                    session = state.session,
+                    colors = colors,
+                    accent = accent,
+                    blurCovers = appSettings.blurCovers,
+                    togglingSaveIds = state.togglingSaveIds,
+                    onOpenProfile = { username ->
+                        activePostViewerId = null
+                        onOpenProfile(username)
+                    },
+                    onToggleBookmark = { igViewModel.toggleBookmark(it) },
+                    onUpgradeMedia = { igViewModel.upgradePostMediaIfNeeded(it) },
+                    onDismiss = { activePostViewerId = null }
+                )
+            }
         }
 
         if (showLoginSheet) {
@@ -774,7 +853,12 @@ private fun InstagramFeedTabContent(
                                             reel = reel,
                                             colors = colors,
                                             blurImages = blurCovers,
-                                            onClick = { onOpenStory(reel) }
+                                            onClick = { onOpenStory(reel) },
+                                            modifier = Modifier.animateItem(
+                                                fadeInSpec = AppMotion.DefaultFloatSpec,
+                                                placementSpec = AppMotion.DefaultIntOffsetSpec,
+                                                fadeOutSpec = AppMotion.DefaultFloatSpec
+                                            )
                                         )
                                     }
                                 }
@@ -903,7 +987,12 @@ private fun InstagramFeedTabContent(
                         onOpenProfile = onOpenProfile,
                         onOpenMedia = onOpenPost,
                         onToggleBookmark = onToggleBookmark,
-                        onUpgradeMedia = onUpgradeMedia
+                        onUpgradeMedia = onUpgradeMedia,
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = AppMotion.DefaultFloatSpec,
+                            placementSpec = AppMotion.DefaultIntOffsetSpec,
+                            fadeOutSpec = AppMotion.DefaultFloatSpec
+                        )
                     )
                 }
             }
@@ -1105,7 +1194,12 @@ private fun InstagramSavedTabContent(
                         post = post,
                         colors = colors,
                         blurCovers = blurCovers,
-                        onClick = { onOpenPost(post) }
+                        onClick = { onOpenPost(post) },
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = AppMotion.DefaultFloatSpec,
+                            placementSpec = AppMotion.DefaultIntOffsetSpec,
+                            fadeOutSpec = AppMotion.DefaultFloatSpec
+                        )
                     )
                 }
             }

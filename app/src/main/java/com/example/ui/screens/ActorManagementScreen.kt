@@ -495,10 +495,10 @@ internal fun ActorsSortBottomSheet(
     val sortSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val settingsColors = rememberSettingsColors()
     val actorSortOptions = listOf(
-        Triple(ManagementSortOption.NAME_AZ, "A - Z", "Alphabetical ascending"),
-        Triple(ManagementSortOption.NAME_ZA, "Z - A", "Alphabetical descending"),
-        Triple(ManagementSortOption.NEWEST, "Newest", "Most recently added first"),
-        Triple(ManagementSortOption.OLDEST, "Oldest", "Earliest added first")
+        ManagementSortOption.NAME_AZ to "A - Z",
+        ManagementSortOption.NAME_ZA to "Z - A",
+        ManagementSortOption.NEWEST to "Newest",
+        ManagementSortOption.OLDEST to "Oldest"
     )
     SettingsModalBottomSheet(
         title = "Sort & Filter Performers",
@@ -543,14 +543,13 @@ internal fun ActorsSortBottomSheet(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             GroupedCard(colors = settingsColors) {
-                actorSortOptions.forEachIndexed { index, (option, label, subtitle) ->
+                actorSortOptions.forEachIndexed { index, (option, label) ->
                     if (index > 0) {
                         SettingsDivider(colors = settingsColors)
                     }
                     val isSelected = sortOption == option
                     SettingsBottomSheetOptionRow(
                         title = label,
-                        subtitle = subtitle,
                         selected = isSelected,
                         colors = settingsColors,
                         modifier = Modifier.testTag("actors_management_sort_${option.name.lowercase()}"),
@@ -565,7 +564,6 @@ internal fun ActorsSortBottomSheet(
             GroupedCard(colors = settingsColors) {
                 SettingsBottomSheetOptionRow(
                     title = "JAV Performers Only",
-                    subtitle = "Show only actors tagged as JAV",
                     iconRole = AppIconRole.SUBTITLE_CAT,
                     selected = javOnly,
                     colors = settingsColors,

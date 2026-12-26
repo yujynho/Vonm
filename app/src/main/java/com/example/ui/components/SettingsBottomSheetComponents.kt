@@ -881,6 +881,7 @@ fun SettingsBottomSheetOptionRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    showSubtitle: Boolean = false,
     iconRole: AppIconRole? = null,
     iconVector: ImageVector? = null,
     leadingContent: (@Composable () -> Unit)? = null,
@@ -903,6 +904,7 @@ fun SettingsBottomSheetOptionRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .defaultMinSize(minHeight = 52.dp)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = SettingsTokens.RowHorizontalPadding, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -937,7 +939,7 @@ fun SettingsBottomSheetOptionRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            if (!subtitle.isNullOrBlank()) {
+            if (showSubtitle && !subtitle.isNullOrBlank()) {
                 Text(
                     text = subtitle,
                     color = colors.textSecondary,

@@ -2,11 +2,14 @@ package com.example.ui.screens.instagram
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -87,10 +90,12 @@ import coil.decode.DataSource
 import coil.request.ImageRequest
 import com.example.R
 import com.example.network.InstagramClient
+import com.example.network.InstagramMediaCache
 import com.example.network.InstagramMediaItem
 import com.example.network.InstagramPost
 import com.example.network.InstagramSession
 import com.example.network.InstagramStoryReel
+import androidx.compose.ui.platform.LocalDensity
 import com.example.ui.components.AppMotion
 import com.example.ui.components.GroupedCard
 import com.example.ui.components.SettingsBottomSheetOptionRow
@@ -162,12 +167,15 @@ internal fun InstagramAvatarWithRing(
         ) {
             if (imageUrl.isNotBlank()) {
                 val ctx = LocalContext.current
+                val avatarPx = with(LocalDensity.current) { size.roundToPx().coerceIn(96, 256) }
                 AsyncImage(
-                    model = remember(imageUrl) {
-                        ImageRequest.Builder(ctx)
-                            .data(imageUrl)
-                            .crossfade(160)
-                            .build()
+                    model = remember(imageUrl, avatarPx) {
+                        InstagramMediaCache.buildImageRequest(
+                            context = ctx,
+                            url = imageUrl,
+                            sizePx = avatarPx,
+                            crossfadeMs = 160
+                        )
                     },
                     contentDescription = fallbackText,
                     contentScale = ContentScale.Crop,
@@ -268,6 +276,8 @@ internal fun InstagramTapToPlayVideoBox(
 ) {
     val ctx = LocalContext.current
     var hasStartedPlaying by remember(postId, item.id) { mutableStateOf(false) }
+    var isWaitingForDash by remember(postId, item.id) { mutableStateOf(false) }
+    var dashGateCompleted by remember(postId, item.id) { mutableStateOf(item.dashManifest.isNotBlank()) }
     var isPaused by remember(postId, item.id) { mutableStateOf(false) }
     var videoPosMs by remember(postId, item.id) { mutableLongStateOf(0L) }
     var videoDurMs by remember(postId, item.id) { mutableLongStateOf(0L) }
@@ -278,7 +288,23 @@ internal fun InstagramTapToPlayVideoBox(
     var imageFailed by remember(item.imageUrl) { mutableStateOf(false) }
 
     val canPlay = allowPlayback && (item.videoUrl.isNotBlank() || item.dashManifest.isNotBlank())
-    val showVideoSurface = hasStartedPlaying && canPlay
+    val showVideoSurface = hasStartedPlaying && canPlay && (dashGateCompleted || item.dashManifest.isNotBlank())
+
+    // Wait briefly (max 900ms) for DASH upgrade before starting progressive MP4 so we don't download twice
+    LaunchedEffect(hasStartedPlaying, item.dashManifest) {
+        if (!hasStartedPlaying) return@LaunchedEffect
+        if (item.dashManifest.isNotBlank()) {
+            dashGateCompleted = true
+            isWaitingForDash = false
+            return@LaunchedEffect
+        }
+        if (!dashGateCompleted) {
+            isWaitingForDash = true
+            kotlinx.coroutines.delay(900L)
+            dashGateCompleted = true
+            isWaitingForDash = false
+        }
+    }
 
     LaunchedEffect(allowPlayback) {
         if (!allowPlayback && hasStartedPlaying) {
@@ -318,10 +344,12 @@ internal fun InstagramTapToPlayVideoBox(
         if (item.imageUrl.isNotBlank() && !imageFailed) {
             AsyncImage(
                 model = remember(item.imageUrl) {
-                    ImageRequest.Builder(ctx)
-                        .data(item.imageUrl)
-                        .crossfade(160)
-                        .build()
+                    InstagramMediaCache.buildImageRequest(
+                        context = ctx,
+                        url = item.imageUrl,
+                        sizePx = null,
+                        crossfadeMs = 160
+                    )
                 },
                 onError = { imageFailed = true },
                 contentDescription = contentDescription,
@@ -346,7 +374,13 @@ internal fun InstagramTapToPlayVideoBox(
             }
         }
 
-        if (showVideoSurface) {
+        // Smooth video surface fade-in over thumbnail
+        AnimatedVisibility(
+            visible = showVideoSurface,
+            enter = fadeIn(animationSpec = AppMotion.DefaultFloatSpec),
+            exit = fadeOut(animationSpec = AppMotion.DefaultFloatSpec),
+            modifier = Modifier.fillMaxSize()
+        ) {
             InstagramExoVideoSurface(
                 videoUrl = item.videoUrl,
                 dashManifest = item.dashManifest,
@@ -368,11 +402,13 @@ internal fun InstagramTapToPlayVideoBox(
             )
         }
 
-        // Play overlay shown before playback starts or when paused
+        // Play / Preparing overlay shown before playback starts or when paused
         AnimatedVisibility(
             visible = !showVideoSurface || isPaused,
-            enter = fadeIn(animationSpec = AppMotion.DefaultFloatSpec),
-            exit = fadeOut(animationSpec = AppMotion.DefaultFloatSpec),
+            enter = scaleIn(initialScale = 0.88f, animationSpec = AppMotion.DefaultFloatSpec) +
+                fadeIn(animationSpec = AppMotion.DefaultFloatSpec),
+            exit = scaleOut(targetScale = 0.88f, animationSpec = AppMotion.DefaultFloatSpec) +
+                fadeOut(animationSpec = AppMotion.DefaultFloatSpec),
             modifier = Modifier.align(Alignment.Center)
         ) {
             Box(
@@ -382,23 +418,41 @@ internal fun InstagramTapToPlayVideoBox(
                     .background(Color.Black.copy(alpha = 0.56f)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = appIcon(AppIconRole.PLAY),
-                    contentDescription = stringResource(R.string.instagram_play_video_cd),
-                    tint = Color.White,
-                    modifier = Modifier.size(28.dp)
-                )
+                AnimatedContent(
+                    targetState = isWaitingForDash && !showVideoSurface,
+                    transitionSpec = {
+                        fadeIn(AppMotion.DefaultFloatSpec) togetherWith fadeOut(AppMotion.DefaultFloatSpec)
+                    },
+                    label = "ig_video_center_state"
+                ) { waiting ->
+                    if (waiting) {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            strokeWidth = 2.4.dp,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = appIcon(AppIconRole.PLAY),
+                            contentDescription = stringResource(R.string.instagram_play_video_cd),
+                            tint = Color.White,
+                            modifier = Modifier.size(28.dp)
+                        )
+                    }
+                }
             }
         }
 
         // Mute toggle (only after playback starts)
         AnimatedVisibility(
             visible = showVideoSurface,
-            enter = fadeIn(animationSpec = AppMotion.DefaultFloatSpec),
-            exit = fadeOut(animationSpec = AppMotion.DefaultFloatSpec),
+            enter = scaleIn(initialScale = 0.85f, animationSpec = AppMotion.DefaultFloatSpec) +
+                fadeIn(animationSpec = AppMotion.DefaultFloatSpec),
+            exit = scaleOut(targetScale = 0.85f, animationSpec = AppMotion.DefaultFloatSpec) +
+                fadeOut(animationSpec = AppMotion.DefaultFloatSpec),
             modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(6.dp)
+                .align(Alignment.BottomEnd)
+                .padding(end = 6.dp, bottom = 10.dp)
         ) {
             IconButton(
                 onClick = onToggleMute,
@@ -411,16 +465,27 @@ internal fun InstagramTapToPlayVideoBox(
                         .background(Color.Black.copy(alpha = 0.6f)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = appIcon(
-                            if (isMuted) AppIconRole.VOLUME_MUTE else AppIconRole.VOLUME_UP
-                        ),
-                        contentDescription = stringResource(
-                            if (isMuted) R.string.instagram_unmute_cd else R.string.instagram_mute_audio_cd
-                        ),
-                        tint = Color.White,
-                        modifier = Modifier.size(16.dp)
-                    )
+                    AnimatedContent(
+                        targetState = isMuted,
+                        transitionSpec = {
+                            (scaleIn(initialScale = 0.8f, animationSpec = AppMotion.DefaultFloatSpec) +
+                                fadeIn(AppMotion.DefaultFloatSpec)) togetherWith
+                                (scaleOut(targetScale = 0.8f, animationSpec = AppMotion.DefaultFloatSpec) +
+                                    fadeOut(AppMotion.DefaultFloatSpec))
+                        },
+                        label = "ig_inline_mute_icon"
+                    ) { muted ->
+                        Icon(
+                            imageVector = appIcon(
+                                if (muted) AppIconRole.VOLUME_MUTE else AppIconRole.VOLUME_UP
+                            ),
+                            contentDescription = stringResource(
+                                if (muted) R.string.instagram_unmute_cd else R.string.instagram_mute_audio_cd
+                            ),
+                            tint = Color.White,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
         }
@@ -652,10 +717,12 @@ internal fun InstagramPostCard(
                         if (item.imageUrl.isNotBlank() && !imageFailed) {
                             AsyncImage(
                                 model = remember(item.imageUrl) {
-                                    ImageRequest.Builder(ctx)
-                                        .data(item.imageUrl)
-                                        .crossfade(180)
-                                        .build()
+                                    InstagramMediaCache.buildImageRequest(
+                                        context = ctx,
+                                        url = item.imageUrl,
+                                        sizePx = null,
+                                        crossfadeMs = 180
+                                    )
                                 },
                                 onError = { imageFailed = true },
                                 contentDescription = post.caption.take(80).ifBlank { post.owner.username },
@@ -780,19 +847,39 @@ internal fun InstagramPostCard(
                 enabled = !isTogglingBookmark,
                 modifier = Modifier.testTag("instagram_bookmark_${post.id}")
             ) {
-                if (isTogglingBookmark) {
-                    CircularProgressIndicator(
-                        color = accent,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(18.dp)
-                    )
-                } else {
-                    Icon(
-                        imageVector = appIcon(AppIconRole.BOOKMARK, isActive = post.hasSaved),
-                        contentDescription = stringResource(R.string.instagram_bookmark_cd),
-                        tint = if (post.hasSaved) accent else colors.textPrimary,
-                        modifier = Modifier.size(22.dp)
-                    )
+                val bookmarkTint by animateColorAsState(
+                    targetValue = if (post.hasSaved) accent else colors.textPrimary,
+                    animationSpec = AppMotion.DefaultColorSpec,
+                    label = "ig_bookmark_tint"
+                )
+                AnimatedContent(
+                    targetState = when {
+                        isTogglingBookmark -> 0
+                        post.hasSaved -> 1
+                        else -> 2
+                    },
+                    transitionSpec = {
+                        (scaleIn(initialScale = 0.78f, animationSpec = AppMotion.DefaultFloatSpec) +
+                            fadeIn(AppMotion.DefaultFloatSpec)) togetherWith
+                            (scaleOut(targetScale = 0.78f, animationSpec = AppMotion.DefaultFloatSpec) +
+                                fadeOut(AppMotion.DefaultFloatSpec))
+                    },
+                    label = "ig_bookmark_state"
+                ) { state ->
+                    if (state == 0) {
+                        CircularProgressIndicator(
+                            color = accent,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    } else {
+                        Icon(
+                            imageVector = appIcon(AppIconRole.BOOKMARK, isActive = state == 1),
+                            contentDescription = stringResource(R.string.instagram_bookmark_cd),
+                            tint = bookmarkTint,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
                 }
             }
         }
@@ -889,13 +976,16 @@ internal fun InstagramGridTile(
             )
         }
 
-        if (post.coverUrl.isNotBlank() && !tileFailed) {
+        val gridImageUrl = post.thumbUrl
+        if (gridImageUrl.isNotBlank() && !tileFailed) {
             AsyncImage(
-                model = remember(post.coverUrl) {
-                    ImageRequest.Builder(ctx)
-                        .data(post.coverUrl)
-                        .crossfade(160)
-                        .build()
+                model = remember(gridImageUrl) {
+                    InstagramMediaCache.buildImageRequest(
+                        context = ctx,
+                        url = gridImageUrl,
+                        sizePx = 480,
+                        crossfadeMs = 160
+                    )
                 },
                 onSuccess = { state ->
                     if (state.result.dataSource == DataSource.MEMORY_CACHE) {
@@ -1166,8 +1256,7 @@ internal fun InstagramProfileLookupSheet(
 }
 
 private enum class CloudSessionDialogMode {
-    BACKUP,
-    RESTORE
+    RESTORE_LEGACY_PASSPHRASE
 }
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
@@ -1180,8 +1269,10 @@ internal fun InstagramAccountSheet(
     onSignOut: () -> Unit,
     onDismiss: () -> Unit,
     isSupabaseAuthenticated: Boolean = false,
-    hasCloudBackup: Boolean = false,
-    onBackupToCloud: (suspend (String) -> Result<Unit>)? = null,
+    cloudSyncStatus: com.example.ui.MainViewModel.InstagramCloudSyncStatus =
+        com.example.ui.MainViewModel.InstagramCloudSyncStatus(),
+    onRetryAutoBackup: (() -> Unit)? = null,
+    onAutoRestoreFromCloud: (suspend () -> Result<InstagramSession>)? = null,
     onRestoreFromCloud: (suspend (String) -> Result<InstagramSession>)? = null,
     onRemoveFromCloud: (suspend () -> Result<Unit>)? = null,
     onCloudSessionRestored: ((InstagramSession) -> Unit)? = null
@@ -1195,7 +1286,9 @@ internal fun InstagramAccountSheet(
     var cloudBusy by remember { mutableStateOf(false) }
     var cloudStatus by remember { mutableStateOf<String?>(null) }
     var cloudStatusIsError by remember { mutableStateOf(false) }
-    var localHasCloudBackup by remember(hasCloudBackup) { mutableStateOf(hasCloudBackup) }
+    var localHasCloudBackup by remember(cloudSyncStatus.hasCloudBackup) {
+        mutableStateOf(cloudSyncStatus.hasCloudBackup)
+    }
     var passphraseVisible by remember { mutableStateOf(false) }
 
     val savedAgeLabel = remember(session.savedAtMs) {
@@ -1302,26 +1395,47 @@ internal fun InstagramAccountSheet(
             }
         }
 
-        if (isSupabaseAuthenticated && (onBackupToCloud != null || onRestoreFromCloud != null)) {
+        if (isSupabaseAuthenticated) {
             Spacer(modifier = Modifier.height(12.dp))
             SettingsSectionHeader(text = stringResource(R.string.instagram_cloud_sync_section))
-            GroupedCard(colors = colors) {
-                if (session.isLoggedIn && onBackupToCloud != null) {
-                    SettingsBottomSheetOptionRow(
-                        title = stringResource(R.string.instagram_cloud_backup_title),
-                        subtitle = stringResource(R.string.instagram_cloud_backup_subtitle),
-                        iconRole = AppIconRole.CLOUD_SYNC,
-                        onClick = {
-                            cloudPassphrase = ""
-                            cloudStatus = null
-                            cloudStatusIsError = false
-                            cloudDialogMode = CloudSessionDialogMode.BACKUP
-                        },
-                        colors = colors
-                    )
-                    SettingsDivider(colors = colors)
+            val lastSyncAge = remember(cloudSyncStatus.lastSyncedAtMs) {
+                if (cloudSyncStatus.lastSyncedAtMs > 0L) {
+                    formatInstagramRelativeTime(cloudSyncStatus.lastSyncedAtMs / 1000L)
+                } else {
+                    ""
                 }
-                if (onRestoreFromCloud != null) {
+            }
+            val autoSyncTitle = when {
+                cloudSyncStatus.isSyncing -> stringResource(R.string.instagram_cloud_auto_sync_syncing)
+                !cloudSyncStatus.errorMessage.isNullOrBlank() -> stringResource(R.string.instagram_cloud_auto_sync_failed)
+                session.isLoggedIn -> stringResource(R.string.instagram_cloud_auto_sync_title)
+                else -> stringResource(R.string.instagram_cloud_auto_sync_ready)
+            }
+            val autoSyncSubtitle = when {
+                cloudSyncStatus.isSyncing -> stringResource(R.string.instagram_cloud_auto_sync_subtitle)
+                !cloudSyncStatus.errorMessage.isNullOrBlank() -> cloudSyncStatus.errorMessage.orEmpty()
+                session.isLoggedIn && lastSyncAge.isNotBlank() ->
+                    stringResource(R.string.instagram_cloud_auto_sync_synced_fmt, lastSyncAge)
+                session.isLoggedIn -> stringResource(R.string.instagram_cloud_auto_sync_subtitle)
+                else -> stringResource(R.string.instagram_cloud_auto_sync_ready_subtitle)
+            }
+            GroupedCard(colors = colors) {
+                SettingsBottomSheetOptionRow(
+                    title = autoSyncTitle,
+                    subtitle = autoSyncSubtitle,
+                    showSubtitle = !cloudSyncStatus.errorMessage.isNullOrBlank() ||
+                        (session.isLoggedIn && lastSyncAge.isNotBlank()),
+                    iconRole = AppIconRole.CLOUD_SYNC,
+                    danger = !cloudSyncStatus.errorMessage.isNullOrBlank() && !cloudSyncStatus.isSyncing,
+                    onClick = {
+                        if (session.isLoggedIn && !cloudSyncStatus.isSyncing) {
+                            onRetryAutoBackup?.invoke()
+                        }
+                    },
+                    colors = colors
+                )
+                if (onAutoRestoreFromCloud != null || onRestoreFromCloud != null) {
+                    SettingsDivider(colors = colors)
                     SettingsBottomSheetOptionRow(
                         title = stringResource(R.string.instagram_cloud_restore_title),
                         subtitle = if (localHasCloudBackup) {
@@ -1331,10 +1445,38 @@ internal fun InstagramAccountSheet(
                         },
                         iconRole = AppIconRole.DOWNLOAD,
                         onClick = {
-                            cloudPassphrase = ""
-                            cloudStatus = null
-                            cloudStatusIsError = false
-                            cloudDialogMode = CloudSessionDialogMode.RESTORE
+                            if (cloudBusy) return@SettingsBottomSheetOptionRow
+                            scope.launch {
+                                cloudBusy = true
+                                cloudStatus = null
+                                cloudStatusIsError = false
+                                val autoRes = onAutoRestoreFromCloud?.invoke()
+                                if (autoRes != null && autoRes.isSuccess) {
+                                    val restored = autoRes.getOrThrow()
+                                    localHasCloudBackup = true
+                                    cloudStatus = "Instagram session restored from Supabase."
+                                    cloudStatusIsError = false
+                                    onCloudSessionRestored?.invoke(restored)
+                                    onDismiss()
+                                } else {
+                                    val msg = autoRes?.exceptionOrNull()?.message.orEmpty()
+                                    if (msg.contains("No Instagram cloud session", ignoreCase = true) ||
+                                        msg.contains("Sign in to Supabase", ignoreCase = true) ||
+                                        msg.contains("expired", ignoreCase = true)
+                                    ) {
+                                        cloudStatus = msg.ifBlank { "No cloud session found." }
+                                        cloudStatusIsError = true
+                                    } else if (onRestoreFromCloud != null) {
+                                        // Fallback prompt only for legacy manually passphrase-encrypted backups
+                                        cloudPassphrase = ""
+                                        cloudDialogMode = CloudSessionDialogMode.RESTORE_LEGACY_PASSPHRASE
+                                    } else {
+                                        cloudStatus = msg.ifBlank { "Could not restore session." }
+                                        cloudStatusIsError = true
+                                    }
+                                }
+                                cloudBusy = false
+                            }
                         },
                         colors = colors
                     )
@@ -1380,9 +1522,7 @@ internal fun InstagramAccountSheet(
         Spacer(modifier = Modifier.height(8.dp))
     }
 
-    val activeMode = cloudDialogMode
-    if (activeMode != null) {
-        val isBackup = activeMode == CloudSessionDialogMode.BACKUP
+    if (cloudDialogMode == CloudSessionDialogMode.RESTORE_LEGACY_PASSPHRASE) {
         AlertDialog(
             onDismissRequest = { if (!cloudBusy) cloudDialogMode = null },
             containerColor = colors.sheetBackground,
@@ -1390,19 +1530,14 @@ internal fun InstagramAccountSheet(
             textContentColor = colors.textSecondary,
             title = {
                 Text(
-                    text = stringResource(
-                        if (isBackup) R.string.instagram_cloud_backup_title else R.string.instagram_cloud_restore_title
-                    ),
+                    text = stringResource(R.string.instagram_cloud_restore_title),
                     fontWeight = FontWeight.Bold
                 )
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = stringResource(
-                            if (isBackup) R.string.instagram_cloud_passphrase_backup_hint
-                            else R.string.instagram_cloud_passphrase_restore_hint
-                        ),
+                        text = stringResource(R.string.instagram_cloud_passphrase_restore_hint),
                         fontSize = 13.sp,
                         color = colors.textSecondary
                     )
@@ -1475,32 +1610,18 @@ internal fun InstagramAccountSheet(
                             cloudBusy = true
                             cloudStatus = null
                             cloudStatusIsError = false
-                            if (isBackup) {
-                                val res = onBackupToCloud?.invoke(cloudPassphrase)
-                                    ?: Result.failure(IllegalStateException("Cloud sync unavailable."))
-                                res.onSuccess {
-                                    localHasCloudBackup = true
-                                    cloudStatus = "Encrypted Instagram session saved to Supabase."
-                                    cloudStatusIsError = false
-                                    cloudDialogMode = null
-                                }.onFailure { err ->
-                                    cloudStatus = err.message ?: "Could not save session to Supabase."
-                                    cloudStatusIsError = true
-                                }
-                            } else {
-                                val res = onRestoreFromCloud?.invoke(cloudPassphrase)
-                                    ?: Result.failure(IllegalStateException("Cloud sync unavailable."))
-                                res.onSuccess { restored ->
-                                    localHasCloudBackup = true
-                                    cloudStatus = "Instagram session restored from Supabase."
-                                    cloudStatusIsError = false
-                                    cloudDialogMode = null
-                                    onCloudSessionRestored?.invoke(restored)
-                                    onDismiss()
-                                }.onFailure { err ->
-                                    cloudStatus = err.message ?: "Could not restore session."
-                                    cloudStatusIsError = true
-                                }
+                            val res = onRestoreFromCloud?.invoke(cloudPassphrase)
+                                ?: Result.failure(IllegalStateException("Cloud sync unavailable."))
+                            res.onSuccess { restored ->
+                                localHasCloudBackup = true
+                                cloudStatus = "Instagram session restored from Supabase."
+                                cloudStatusIsError = false
+                                cloudDialogMode = null
+                                onCloudSessionRestored?.invoke(restored)
+                                onDismiss()
+                            }.onFailure { err ->
+                                cloudStatus = err.message ?: "Could not restore session."
+                                cloudStatusIsError = true
                             }
                             cloudBusy = false
                         }
@@ -1521,7 +1642,7 @@ internal fun InstagramAccountSheet(
                         )
                     } else {
                         Text(
-                            text = if (isBackup) "Encrypt & Save" else "Decrypt & Restore",
+                            text = "Decrypt & Restore",
                             fontWeight = FontWeight.Bold
                         )
                     }

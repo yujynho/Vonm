@@ -596,7 +596,7 @@ fun SexMexPerformerScreen(
             existingNames = allActors
                 .filter { it.id != currentSavedEntity.id }
                 .map { SexMexScraper.stripSexMexCatalogSuffix(it.name) },
-            showDeleteOption = true,
+            showDeleteOption = false,
             onDismiss = { showEditDialog = false },
             onSave = { updated ->
                 val preservedSexMexId = currentSavedEntity.stashDbId

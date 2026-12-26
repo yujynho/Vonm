@@ -223,11 +223,8 @@ fun StudioDetailsDialog(
                         GroupedCard(colors = settingsColors) {
                             SettingsBottomSheetOptionRow(
                                 title = "Delete Studio Scene",
-                                subtitle = if (confirmDeleteStudio) {
-                                    "Tap Confirm Delete below to remove '${studio.name}' and associated scenes"
-                                } else {
-                                    "Remove studio and all associated scenes"
-                                },
+                                subtitle = "Tap Confirm Delete below to remove '${studio.name}' and associated scenes",
+                                showSubtitle = confirmDeleteStudio,
                                 iconRole = AppIconRole.DELETE,
                                 danger = true,
                                 onClick = { confirmDeleteStudio = !confirmDeleteStudio },

@@ -600,15 +600,7 @@ private fun HeroSlidePage(
     val isPornhubCard = remember(scene.id, scene.studioId, scene.studioName) {
         PornhubCoverCache.isPornhubScene(scene)
     }
-    val resolvedHdPornhubCover = remember(
-        isPornhubCard,
-        pornhubHdCoverState.hdCoversByViewKey,
-        scene.id,
-        scene.studioUrl,
-        scene.sceneUrls
-    ) {
-        if (isPornhubCard) pornhubHdCoverState.resolveHdCover(scene) else null
-    }
+    val resolvedHdPornhubCover = pornhubHdCoverState.rememberHdCover(scene, enabled = isPornhubCard)
     var localCoverFile by remember(scene.id, isSexMexCard, isPornhubCard) {
         mutableStateOf(
             when {
@@ -630,14 +622,19 @@ private fun HeroSlidePage(
 
     val scenePrimaryCoverUrl = scene.coverUrl?.trim().orEmpty()
     val primaryCoverUrl = resolvedHdPornhubCover?.takeIf { it.isNotBlank() } ?: scenePrimaryCoverUrl
-    val fallbackCoverUrl = remember(primaryCoverUrl, scenePrimaryCoverUrl, scene.fallbackCoverUrl) {
-        listOfNotNull(
-            scenePrimaryCoverUrl.takeIf { it.isNotEmpty() && it != primaryCoverUrl },
-            scene.fallbackCoverUrl?.trim()?.takeIf { it.isNotEmpty() && it != primaryCoverUrl }
-        ).firstOrNull().orEmpty()
+    val candidateUrls = remember(primaryCoverUrl, scenePrimaryCoverUrl, scene.fallbackCoverUrl) {
+        com.example.network.CoverImageResolver.buildCoverFallbackChain(
+            primaryUrl = primaryCoverUrl.ifEmpty { null },
+            fallbackUrl = if (scenePrimaryCoverUrl.isNotEmpty() && scenePrimaryCoverUrl != primaryCoverUrl) {
+                scenePrimaryCoverUrl
+            } else {
+                scene.fallbackCoverUrl
+            },
+            extraFallbacks = listOfNotNull(scene.fallbackCoverUrl)
+        )
     }
-    var useFallbackCover by remember(scene.id, primaryCoverUrl, fallbackCoverUrl) {
-        mutableStateOf(false)
+    var candidateIndex by remember(scene.id, primaryCoverUrl, scene.fallbackCoverUrl) {
+        mutableIntStateOf(0)
     }
     var useLocalCache by remember(scene.id, primaryCoverUrl) {
         mutableStateOf((isSexMexCard || isPornhubCard) && primaryCoverUrl.isEmpty() && localCoverFile != null)
@@ -646,21 +643,20 @@ private fun HeroSlidePage(
         mutableStateOf(false)
     }
     var hasCompletedInitialLoad by remember(scene.id) { mutableStateOf(false) }
+    var lastSuccessCoverData by remember(scene.id) { mutableStateOf<Any?>(null) }
+    var lastSuccessCoverKey by remember(scene.id) { mutableStateOf("") }
 
-    val effectiveCoverUrl = if (useFallbackCover && fallbackCoverUrl.isNotEmpty()) {
-        fallbackCoverUrl
-    } else {
-        primaryCoverUrl.ifEmpty { fallbackCoverUrl }
-    }
+    val effectiveCoverUrl = candidateUrls.getOrNull(candidateIndex)
+        ?: primaryCoverUrl.ifEmpty { scene.fallbackCoverUrl?.trim().orEmpty() }
     val effectiveCoverData: Any? = when {
         useLocalCache && localCoverFile != null -> localCoverFile
         effectiveCoverUrl.isNotEmpty() -> effectiveCoverUrl
         (isSexMexCard || isPornhubCard) && localCoverFile != null -> localCoverFile
         else -> null
     }
-    val effectiveCoverKey = remember(effectiveCoverData, localCoverFile?.lastModified()) {
+    val effectiveCoverKey = remember(effectiveCoverData) {
         when (effectiveCoverData) {
-            is java.io.File -> "file:${effectiveCoverData.absolutePath}:${effectiveCoverData.lastModified()}"
+            is java.io.File -> "file:${effectiveCoverData.absolutePath}"
             is String -> effectiveCoverData
             else -> ""
         }
@@ -679,8 +675,14 @@ private fun HeroSlidePage(
                 triggeredRefresh = true
                 effectivePornhubRefresh(scene)
             }
-        } else if (isPornhubCard && resolvedHdPornhubCover == null && effectivePornhubRefresh != null && !triggeredRefresh) {
-            delay(200L)
+        } else if (
+            isPornhubCard &&
+            resolvedHdPornhubCover == null &&
+            PornhubScraper.isLowResThumbnailUrl(primaryCoverUrl) &&
+            effectivePornhubRefresh != null &&
+            !triggeredRefresh
+        ) {
+            delay(250L)
             triggeredRefresh = true
             effectivePornhubRefresh(scene)
         }
@@ -818,7 +820,11 @@ private fun HeroSlidePage(
                 .fillMaxSize()
                 .background(themeBg)
         )
-        if (coverReveal.alpha < 0.99f && effectiveCoverData != null && !isImageError) {
+        val hasPreviousHeroCover = lastSuccessCoverData != null && lastSuccessCoverKey.isNotEmpty()
+        val showPreviousHeroUnderlay = hasPreviousHeroCover &&
+            (lastSuccessCoverKey != effectiveCoverKey || !isImageLoaded || isImageError)
+
+        if (!hasPreviousHeroCover && coverReveal.alpha < 0.99f && effectiveCoverData != null && !isImageError) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -828,85 +834,131 @@ private fun HeroSlidePage(
             )
         }
 
-        if (effectiveCoverData != null && !isImageError) {
-            val targetWidthPx = remember(density) {
-                with(density) { 460.dp.roundToPx() }.coerceIn(960, 1440)
-            }
-            val targetHeightPx = remember(targetWidthPx) {
-                (targetWidthPx * 9f / 16f).roundToInt()
-            }
-            val coverRequest = remember(context, effectiveCoverKey, targetWidthPx, targetHeightPx) {
+        val targetWidthPx = remember(density) {
+            with(density) { 460.dp.roundToPx() }.coerceIn(960, 1440)
+        }
+        val targetHeightPx = remember(targetWidthPx) {
+            (targetWidthPx * 9f / 16f).roundToInt()
+        }
+
+        if (showPreviousHeroUnderlay) {
+            val prevHeroRequest = remember(context, lastSuccessCoverKey, targetWidthPx, targetHeightPx) {
                 ImageRequest.Builder(context)
-                    .data(effectiveCoverData)
+                    .data(lastSuccessCoverData)
                     .crossfade(false)
                     .size(targetWidthPx, targetHeightPx)
                     .precision(Precision.INEXACT)
                     .allowHardware(true)
-                    .memoryCacheKey(effectiveCoverKey)
-                    .diskCacheKey(if (effectiveCoverData is String) effectiveCoverData else effectiveCoverKey)
+                    .memoryCacheKey(lastSuccessCoverKey)
+                    .diskCacheKey(if (lastSuccessCoverData is String) lastSuccessCoverData as String else lastSuccessCoverKey)
                     .build()
             }
             AsyncImage(
-                model = coverRequest,
+                model = prevHeroRequest,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 alignment = Alignment.TopCenter,
-                onSuccess = { state ->
-                    if (state.result.dataSource == DataSource.MEMORY_CACHE) {
-                        wasMemoryCacheHit = true
-                    }
-                    hasCompletedInitialLoad = true
-                    isImageLoaded = true
-                    isImageError = false
-                    if (effectiveCoverData is String && (isSexMexCard || isPornhubCard)) {
-                        val appCtx = context.applicationContext
-                        if (isSexMexCard && localCoverFile == null &&
-                            SexMexCoverCache.getCachedCoverFileInMemory(appCtx, scene.id) == null
-                        ) {
-                            GoonyApplication.appScope.launch {
-                                SexMexCoverCache.cacheCoverFromUrl(appCtx, scene.id, effectiveCoverData)
-                            }
-                        } else if (isPornhubCard && resolvedHdPornhubCover != null &&
-                            effectiveCoverData == resolvedHdPornhubCover
-                        ) {
-                            GoonyApplication.appScope.launch {
-                                PornhubCoverCache.cacheCoverFromUrl(
-                                    context = appCtx,
-                                    sceneId = scene.id,
-                                    coverUrl = effectiveCoverData,
-                                    forceOverwrite = true
-                                )
-                            }
-                        }
-                    }
-                },
-                onError = {
-                    if (!useFallbackCover && fallbackCoverUrl.isNotEmpty() && fallbackCoverUrl != effectiveCoverUrl) {
-                        useFallbackCover = true
-                        isImageLoaded = false
-                        isImageError = false
-                    } else if ((isSexMexCard || isPornhubCard) && !useLocalCache && localCoverFile != null) {
-                        useLocalCache = true
-                        isImageLoaded = false
-                        isImageError = false
-                    } else {
-                        isImageLoaded = true
-                        isImageError = true
-                    }
-                },
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
                         val d = pageOffsetProvider().coerceIn(-1f, 1f)
                         val transitionScale = 1f + (2f * HERO_PAGE_MEDIA_TRAVEL) * abs(d)
-                        alpha = coverReveal.alpha
-                        scaleX = coverReveal.scale * transitionScale
-                        scaleY = coverReveal.scale * transitionScale
+                        scaleX = transitionScale
+                        scaleY = transitionScale
                         translationX = d * size.width * HERO_PAGE_MEDIA_TRAVEL * layoutSign
                         transformOrigin = TransformOrigin.Center
                     }
                     .privacyImageBlur(isBetaTest)
             )
+        }
+
+        if (effectiveCoverData != null && (!isImageError || hasPreviousHeroCover)) {
+            if (!isImageError) {
+                val coverRequest = remember(context, effectiveCoverKey, targetWidthPx, targetHeightPx) {
+                    ImageRequest.Builder(context)
+                        .data(effectiveCoverData)
+                        .crossfade(false)
+                        .size(targetWidthPx, targetHeightPx)
+                        .precision(Precision.INEXACT)
+                        .allowHardware(true)
+                        .memoryCacheKey(effectiveCoverKey)
+                        .diskCacheKey(if (effectiveCoverData is String) effectiveCoverData else effectiveCoverKey)
+                        .build()
+                }
+                AsyncImage(
+                    model = coverRequest,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    alignment = Alignment.TopCenter,
+                    onSuccess = { state ->
+                        if (state.result.dataSource == DataSource.MEMORY_CACHE) {
+                            wasMemoryCacheHit = true
+                        }
+                        lastSuccessCoverData = effectiveCoverData
+                        lastSuccessCoverKey = effectiveCoverKey
+                        hasCompletedInitialLoad = true
+                        isImageLoaded = true
+                        isImageError = false
+                        if (effectiveCoverData is String && isSexMexCard && localCoverFile == null &&
+                            SexMexCoverCache.getCachedCoverFileInMemory(context.applicationContext, scene.id) == null
+                        ) {
+                            val appCtx = context.applicationContext
+                            GoonyApplication.appScope.launch {
+                                SexMexCoverCache.cacheCoverFromUrl(appCtx, scene.id, effectiveCoverData)
+                            }
+                        }
+                    },
+                    onError = {
+                        if (!useLocalCache && candidateIndex < candidateUrls.lastIndex) {
+                            candidateIndex++
+                            isImageLoaded = false
+                            isImageError = false
+                        } else if ((isSexMexCard || isPornhubCard) && !useLocalCache && localCoverFile != null) {
+                            useLocalCache = true
+                            isImageLoaded = false
+                            isImageError = false
+                            if (!triggeredRefresh) {
+                                triggeredRefresh = true
+                                if (isSexMexCard) {
+                                    onRequestSexMexCoverRefresh?.invoke(scene)
+                                } else if (isPornhubCard) {
+                                    effectivePornhubRefresh?.invoke(scene)
+                                }
+                            }
+                        } else {
+                            if (!triggeredRefresh) {
+                                triggeredRefresh = true
+                                if (isSexMexCard) {
+                                    onRequestSexMexCoverRefresh?.invoke(scene)
+                                } else if (isPornhubCard) {
+                                    effectivePornhubRefresh?.invoke(scene)
+                                }
+                            }
+                            isImageLoaded = true
+                            isImageError = true
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val d = pageOffsetProvider().coerceIn(-1f, 1f)
+                            val transitionScale = 1f + (2f * HERO_PAGE_MEDIA_TRAVEL) * abs(d)
+                            alpha = if (hasPreviousHeroCover && lastSuccessCoverKey == effectiveCoverKey) {
+                                1f
+                            } else if (hasPreviousHeroCover && !isImageLoaded) {
+                                0f
+                            } else {
+                                coverReveal.alpha
+                            }
+                            val baseScale = if (hasCompletedInitialLoad) 1f else coverReveal.scale
+                            scaleX = baseScale * transitionScale
+                            scaleY = baseScale * transitionScale
+                            translationX = d * size.width * HERO_PAGE_MEDIA_TRAVEL * layoutSign
+                            transformOrigin = TransformOrigin.Center
+                        }
+                        .privacyImageBlur(isBetaTest)
+                )
+            }
         } else {
             Box(
                 modifier = Modifier.fillMaxSize(),

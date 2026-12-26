@@ -2868,12 +2868,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         startInLandscape: Boolean = false,
         scene: com.example.data.local.entity.LinkEntity? = null,
         subtitles: List<SubtitleTrack> = emptyList(),
-        javCodeHint: String? = null
+        javCodeHint: String? = null,
+        pendingHistoryScene: StashScene? = null
     ) {
         resolveVideoJob?.cancel()
         resolveVideoJob = null
         kanimeStreamJob?.cancel()
         kanimeStreamJob = null
+        if (sharedPlayerDelegate.isInitialized()) {
+            sharedPlayerManager.clearPendingPlaybackStarted()
+        }
         _videoResolutionError.value = null
         _resolvingCardId.value = cardId
 
@@ -2884,18 +2888,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        if (scene != null) {
+        val deferredHistoryScene: StashScene? = run {
             val topHistoryId = _historyScenes.value.firstOrNull()?.id?.trim().orEmpty()
-            val candidateId = scene.stashDbId?.trim()?.takeIf { it.isNotEmpty() } ?: scene.id.trim()
-            val rawSceneId = scene.id.trim()
-            val alreadyAtTop = topHistoryId.isNotEmpty() && (
-                candidateId.equals(topHistoryId, ignoreCase = true) ||
-                    (rawSceneId.isNotEmpty() && rawSceneId.equals(topHistoryId, ignoreCase = true))
-                )
-            if (candidateId.isNotEmpty() && !alreadyAtTop) {
-                val actorsMap = allActors.value.associateBy { it.id }
-                val studiosMap = allStudios.value.associateBy { it.id }
-                recordWatchedScene(linkToSavedStashScene(scene, actorsMap, studiosMap))
+            if (pendingHistoryScene != null) {
+                val candidateId = pendingHistoryScene.id.trim()
+                val alreadyAtTop = topHistoryId.isNotEmpty() &&
+                    candidateId.equals(topHistoryId, ignoreCase = true)
+                if (candidateId.isNotEmpty() && !alreadyAtTop) pendingHistoryScene else null
+            } else if (scene != null) {
+                val candidateId = scene.stashDbId?.trim()?.takeIf { it.isNotEmpty() } ?: scene.id.trim()
+                val rawSceneId = scene.id.trim()
+                val alreadyAtTop = topHistoryId.isNotEmpty() && (
+                    candidateId.equals(topHistoryId, ignoreCase = true) ||
+                        (rawSceneId.isNotEmpty() && rawSceneId.equals(topHistoryId, ignoreCase = true))
+                    )
+                if (candidateId.isNotEmpty() && !alreadyAtTop) {
+                    val actorsMap = allActors.value.associateBy { it.id }
+                    val studiosMap = allStudios.value.associateBy { it.id }
+                    linkToSavedStashScene(scene, actorsMap, studiosMap)
+                } else {
+                    null
+                }
+            } else {
+                null
             }
         }
 
@@ -3075,6 +3090,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
 
                 fun launchTargetPlayer() {
+                    if (deferredHistoryScene != null) {
+                        sharedPlayerManager.armOnActualPlaybackStarted(requireFreshPrepare = true) {
+                            recordWatchedScene(deferredHistoryScene)
+                        }
+                    } else {
+                        sharedPlayerManager.clearPendingPlaybackStarted()
+                    }
                     if (shouldPlayInline) {
                         _activeInlineVideo.value = ActiveInlineVideoPlayback(
                             cardId = cardId!!,
@@ -6389,6 +6411,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         remove("sb_instagram_session_enc")
                     }
                 }.apply()
+                val localIgLoggedIn = com.example.network.InstagramSessionStore.load(getApplication()).isLoggedIn
+                if (cloudIgSessionEnc.isNotBlank() && !localIgLoggedIn) {
+                    val autoDecrypted = runCatching {
+                        com.example.network.InstagramCloudCrypto.decrypt(
+                            cloudIgSessionEnc,
+                            autoInstagramCloudKey(activeUserId)
+                        ).getOrNull()
+                    }.getOrNull()
+                    if (!autoDecrypted.isNullOrBlank()) {
+                        com.example.network.InstagramSessionStore.restoreSessionFromJson(getApplication(), autoDecrypted)
+                        refreshInstagramCloudSyncStatus()
+                    }
+                } else if (localIgLoggedIn) {
+                    autoBackupInstagramSessionToSupabase(force = cloudIgSessionEnc.isBlank())
+                } else {
+                    refreshInstagramCloudSyncStatus()
+                }
             }
 
             // Refresh rolling cloud snapshots list (user_vault_history table first, legacy metadata fallback)
@@ -12502,11 +12541,110 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
+    data class InstagramCloudSyncStatus(
+        val isSyncing: Boolean = false,
+        val lastSyncedAtMs: Long = 0L,
+        val hasCloudBackup: Boolean = false,
+        val errorMessage: String? = null
+    )
+
+    private val _instagramCloudSyncStatus = MutableStateFlow(InstagramCloudSyncStatus())
+    val instagramCloudSyncStatus: StateFlow<InstagramCloudSyncStatus> = _instagramCloudSyncStatus.asStateFlow()
+
+    /**
+     * Deterministic per-account key used for zero-friction automatic multi-device sync of
+     * AES-256-GCM (`igenc1:`) encrypted Instagram cookies to the authenticated user's Supabase row.
+     */
+    private fun autoInstagramCloudKey(userId: String): String = "ig-sb-auto-v1:${userId.trim()}"
+
+    private fun computeInstagramSessionFingerprint(session: com.example.network.InstagramSession): String {
+        val raw = "${session.sessionId}|${session.dsUserId}|${session.csrfToken}|${session.username}|${session.fullName}"
+        return java.security.MessageDigest.getInstance("SHA-256")
+            .digest(raw.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+    }
+
+    fun refreshInstagramCloudSyncStatus() {
+        val prefs = supabasePrefs()
+        val hasBackup = hasCloudInstagramSessionBackup()
+        val syncedAt = if (hasBackup) prefs.getLong("sb_instagram_session_synced_at_ms", 0L) else 0L
+        _instagramCloudSyncStatus.update {
+            it.copy(
+                hasCloudBackup = hasBackup,
+                lastSyncedAtMs = syncedAt
+            )
+        }
+    }
+
     fun hasCloudInstagramSessionBackup(): Boolean {
         val sbState = _supabaseSyncState.value
         if (!sbState.isAuthenticated || sbState.userId.isBlank()) return false
         return supabasePrefs().getString("sb_instagram_session_enc", "").orEmpty().startsWith("igenc1:")
     }
+
+    fun autoBackupInstagramSessionToSupabase(force: Boolean = false) {
+        val sbState = _supabaseSyncState.value
+        if (!sbState.isAuthenticated || sbState.userId.isBlank()) return
+        val session = com.example.network.InstagramSessionStore.load(getApplication())
+        if (!session.isLoggedIn) return
+        if (_instagramCloudSyncStatus.value.isSyncing) return
+
+        val fingerprint = computeInstagramSessionFingerprint(session)
+        val prefs = supabasePrefs()
+        val lastHash = prefs.getString("sb_instagram_session_auto_hash", "").orEmpty()
+        val hasBackup = prefs.getString("sb_instagram_session_enc", "").orEmpty().startsWith("igenc1:")
+        if (!force && hasBackup && lastHash == fingerprint) {
+            refreshInstagramCloudSyncStatus()
+            return
+        }
+
+        _instagramCloudSyncStatus.update {
+            it.copy(isSyncing = true, errorMessage = null, hasCloudBackup = hasBackup)
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val res = runCatching {
+                val compactJson = com.example.network.InstagramSessionStore.exportCompactSessionJson(session)
+                require(compactJson.isNotBlank()) { "Sign in to Instagram first." }
+                val encrypted = com.example.network.InstagramCloudCrypto
+                    .encrypt(compactJson, autoInstagramCloudKey(sbState.userId))
+                    .getOrThrow()
+                val accessToken = getValidSupabaseAccessToken()
+                    ?: throw IllegalStateException("Supabase session expired. Please sign in again.")
+                com.example.network.SupabaseSyncService.updateUserInstagramSession(
+                    projectUrl = sbState.projectUrl,
+                    apiKey = sbState.publishableKey,
+                    accessToken = accessToken,
+                    encryptedPayload = encrypted
+                ).getOrThrow()
+                val now = System.currentTimeMillis()
+                prefs.edit()
+                    .putString("sb_instagram_session_enc", encrypted)
+                    .putString("sb_instagram_session_auto_hash", fingerprint)
+                    .putLong("sb_instagram_session_synced_at_ms", now)
+                    .apply()
+                now
+            }
+            res.onSuccess { syncedAt ->
+                _instagramCloudSyncStatus.value = InstagramCloudSyncStatus(
+                    isSyncing = false,
+                    lastSyncedAtMs = syncedAt,
+                    hasCloudBackup = true,
+                    errorMessage = null
+                )
+            }.onFailure { err ->
+                _instagramCloudSyncStatus.update {
+                    it.copy(
+                        isSyncing = false,
+                        hasCloudBackup = hasCloudInstagramSessionBackup(),
+                        errorMessage = err.message ?: "Auto-sync failed."
+                    )
+                }
+            }
+        }
+    }
+
+    suspend fun autoRestoreInstagramSessionFromSupabase(): Result<com.example.network.InstagramSession> =
+        restoreInstagramSessionFromSupabase(passphrase = "")
 
     suspend fun backupInstagramSessionToSupabase(passphrase: String): Result<Unit> = withContext(Dispatchers.IO) {
         val sbState = _supabaseSyncState.value
@@ -12517,7 +12655,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (compactJson.isBlank()) {
             return@withContext Result.failure(IllegalStateException("Sign in to Instagram first."))
         }
-        val encrypted = com.example.network.InstagramCloudCrypto.encrypt(compactJson, passphrase)
+        val key = passphrase.ifBlank { autoInstagramCloudKey(sbState.userId) }
+        val encrypted = com.example.network.InstagramCloudCrypto.encrypt(compactJson, key)
             .getOrElse { return@withContext Result.failure(it) }
         val accessToken = getValidSupabaseAccessToken()
             ?: return@withContext Result.failure(IllegalStateException("Supabase session expired. Please sign in again."))
@@ -12528,7 +12667,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             encryptedPayload = encrypted
         )
         if (uploadRes.isSuccess) {
-            supabasePrefs().edit().putString("sb_instagram_session_enc", encrypted).apply()
+            val now = System.currentTimeMillis()
+            supabasePrefs().edit()
+                .putString("sb_instagram_session_enc", encrypted)
+                .putLong("sb_instagram_session_synced_at_ms", now)
+                .apply()
+            _instagramCloudSyncStatus.value = InstagramCloudSyncStatus(
+                isSyncing = false,
+                lastSyncedAtMs = now,
+                hasCloudBackup = true,
+                errorMessage = null
+            )
         }
         uploadRes
     }
@@ -12556,10 +12705,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (encrypted.isBlank()) {
                 return@withContext Result.failure(IllegalStateException("No Instagram cloud session found."))
             }
-            val decrypted = com.example.network.InstagramCloudCrypto.decrypt(encrypted, passphrase)
+            val keyToTry = passphrase.ifBlank { autoInstagramCloudKey(sbState.userId) }
+            val decrypted = com.example.network.InstagramCloudCrypto.decrypt(encrypted, keyToTry)
                 .getOrElse { return@withContext Result.failure(it) }
             val restored = com.example.network.InstagramSessionStore.restoreSessionFromJson(getApplication(), decrypted)
                 ?: return@withContext Result.failure(IllegalArgumentException("Decrypted session is invalid."))
+            refreshInstagramCloudSyncStatus()
             Result.success(restored)
         }
 
@@ -12577,7 +12728,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             encryptedPayload = ""
         )
         if (res.isSuccess) {
-            supabasePrefs().edit().remove("sb_instagram_session_enc").apply()
+            supabasePrefs().edit()
+                .remove("sb_instagram_session_enc")
+                .remove("sb_instagram_session_auto_hash")
+                .remove("sb_instagram_session_synced_at_ms")
+                .apply()
+            _instagramCloudSyncStatus.value = InstagramCloudSyncStatus(
+                isSyncing = false,
+                lastSyncedAtMs = 0L,
+                hasCloudBackup = false,
+                errorMessage = null
+            )
         }
         res
     }
@@ -13203,6 +13364,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         resolveVideoJob = null
         kanimeStreamJob?.cancel()
         kanimeStreamJob = null
+        if (sharedPlayerDelegate.isInitialized()) {
+            sharedPlayerManager.clearPendingPlaybackStarted()
+        }
         _resolvingCardId.value = null
         _resolvingVideoStatus.value = null
         _videoResolutionError.value = null
@@ -13250,6 +13414,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         "Referer" to primaryReferer,
                         "User-Agent" to com.example.ui.components.PlayerFactory.DEFAULT_UA
                     )
+                    sharedPlayerManager.armOnActualPlaybackStarted(requireFreshPrepare = true) {
+                        recordKanimeHistory(
+                            episode = episode,
+                            resolvedTitle = streamTitle,
+                            seriesItem = seriesItem,
+                            resolvedPosterUrl = resolvedPosterUrl
+                        )
+                    }
                     if (cardId != null) {
                         _activeInlineVideo.value = ActiveInlineVideoPlayback(
                             cardId = cardId,
@@ -13270,12 +13442,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             startInLandscape = true
                         )
                     }
-                    recordKanimeHistory(
-                        episode = episode,
-                        resolvedTitle = streamTitle,
-                        seriesItem = seriesItem,
-                        resolvedPosterUrl = resolvedPosterUrl
-                    )
                     if (currentJob != null && kanimeStreamJob === currentJob) {
                         _resolvingCardId.value = null
                     }
@@ -17850,14 +18016,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun playHomeCatalogScene(scene: StashScene, cardId: String? = null) {
-        recordWatchedScene(scene)
         val phItem = _homePornhubItemsMap[scene.id]
         if (phItem != null) {
             playVideo(
                 rawUrl = phItem.videoUrl,
                 title = phItem.title,
                 cardId = cardId,
-                startInLandscape = cardId == null
+                startInLandscape = cardId == null,
+                pendingHistoryScene = scene
             )
             return
         }
@@ -17882,7 +18048,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     rawUrl = phDirectUrl,
                     title = scene.title,
                     cardId = cardId,
-                    startInLandscape = cardId == null
+                    startInLandscape = cardId == null,
+                    pendingHistoryScene = scene
                 )
                 return
             }
@@ -17893,7 +18060,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 rawUrl = xhItem.videoUrl,
                 title = xhItem.title,
                 cardId = cardId,
-                startInLandscape = cardId == null
+                startInLandscape = cardId == null,
+                pendingHistoryScene = scene
             )
             return
         }
@@ -17913,7 +18081,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     rawUrl = xhDirectUrl,
                     title = scene.title,
                     cardId = cardId,
-                    startInLandscape = cardId == null
+                    startInLandscape = cardId == null,
+                    pendingHistoryScene = scene
                 )
                 return
             }
@@ -17959,7 +18128,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 cardId = cardId,
                 startInLandscape = cardId == null,
                 scene = linkWithStreams,
-                javCodeHint = sceneJavCode
+                javCodeHint = sceneJavCode,
+                pendingHistoryScene = scene
             )
             return
         }
@@ -17969,6 +18139,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         resolveVideoJob = null
         kanimeStreamJob?.cancel()
         kanimeStreamJob = null
+        if (sharedPlayerDelegate.isInitialized()) {
+            sharedPlayerManager.clearPendingPlaybackStarted()
+        }
         _videoResolutionError.value = null
         _resolvingCardId.value = cardId
         _resolvingVideoStatus.value = "Searching torrent for ${scene.title}..."
@@ -18038,7 +18211,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             cardId = cardId,
                             startInLandscape = cardId == null,
                             scene = sceneLinkWithBothQualities,
-                            javCodeHint = effectiveCode ?: sceneJavCode
+                            javCodeHint = effectiveCode ?: sceneJavCode,
+                            pendingHistoryScene = scene
                         )
                     } else {
                         _resolvingVideoStatus.value = null
@@ -18429,36 +18603,35 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return mapped to changed
         }
 
+        fun Map<String, List<StashScene>>.patchMap(): Map<String, List<StashScene>> {
+            var anyChanged = false
+            val updated = LinkedHashMap<String, List<StashScene>>(size)
+            for ((k, list) in this) {
+                val (patched, changed) = list.patchSceneCovers()
+                if (changed) {
+                    anyChanged = true
+                    updated[k] = patched
+                } else {
+                    updated[k] = list
+                }
+            }
+            return if (anyChanged) updated else this
+        }
+
         _rawHomeSexMexScenes.value.patchSceneCovers().let { (updated, changed) ->
             if (changed) _rawHomeSexMexScenes.value = updated
         }
         _homeSexMexLatestScenes.value.patchSceneCovers().let { (updated, changed) ->
             if (changed) _homeSexMexLatestScenes.value = updated
         }
-        _rawSavedActorCatalogs.update { map ->
-            map.mapValues { (_, list) -> list.patchSceneCovers().first }
-        }
-        _savedActorCatalogs.update { map ->
-            map.mapValues { (_, list) -> list.patchSceneCovers().first }
-        }
-        _rawSavedStudioCatalogs.update { map ->
-            map.mapValues { (_, list) -> list.patchSceneCovers().first }
-        }
-        _savedStudioCatalogs.update { map ->
-            map.mapValues { (_, list) -> list.patchSceneCovers().first }
-        }
-        _rawCustomPornhubCatalogScenes.update { map ->
-            map.mapValues { (_, list) -> list.patchSceneCovers().first }
-        }
-        _customPornhubCatalogScenes.update { map ->
-            map.mapValues { (_, list) -> list.patchSceneCovers().first }
-        }
-        _rawHeroCatalogScenes.update { map ->
-            map.mapValues { (_, list) -> list.patchSceneCovers().first }
-        }
-        _heroCatalogScenes.update { map ->
-            map.mapValues { (_, list) -> list.patchSceneCovers().first }
-        }
+        _rawSavedActorCatalogs.update { it.patchMap() }
+        _savedActorCatalogs.update { it.patchMap() }
+        _rawSavedStudioCatalogs.update { it.patchMap() }
+        _savedStudioCatalogs.update { it.patchMap() }
+        _rawCustomPornhubCatalogScenes.update { it.patchMap() }
+        _customPornhubCatalogScenes.update { it.patchMap() }
+        _rawHeroCatalogScenes.update { it.patchMap() }
+        _heroCatalogScenes.update { it.patchMap() }
         _rawHomeSearchScenes.value.patchSceneCovers().let { (updated, changed) ->
             if (changed) _rawHomeSearchScenes.value = updated
         }
@@ -18651,28 +18824,50 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             ?: scene.fallbackCoverUrl?.trim()?.takeIf { it.startsWith("http", ignoreCase = true) && it != hdCover }
 
         viewModelScope.launch(Dispatchers.IO) {
-            applyResolvedPornhubCoverUpdate(scene, hdCover, fallbackCover)
+            applyResolvedPornhubCoverUpdate(
+                scene = scene,
+                freshCover = hdCover,
+                fallbackCover = fallbackCover,
+                forceOverwriteDisk = true,
+                syncAllLinks = true
+            )
         }
     }
 
     private suspend fun applyResolvedPornhubCoverUpdate(
         scene: StashScene,
         freshCover: String,
-        fallbackCover: String?
+        fallbackCover: String?,
+        forceOverwriteDisk: Boolean = false,
+        syncAllLinks: Boolean = false
     ) {
         val vk = com.example.util.PornhubCoverCache.extractViewKey(scene)?.lowercase(Locale.US)
+        val previousHd = if (!vk.isNullOrBlank()) {
+            synchronized(pornhubHdCoversLock) { pornhubHdCoverMap[vk] }
+        } else {
+            null
+        }
+        val hdUrlChanged = previousHd != freshCover
         if (!vk.isNullOrBlank()) {
             recordResolvedPornhubHdCover(vk, freshCover)
         }
 
-        com.example.util.PornhubCoverCache.cacheCoverFromUrl(
-            context = getApplication(),
-            sceneId = scene.id,
-            coverUrl = freshCover,
-            forceOverwrite = true
-        )
+        if (hdUrlChanged || forceOverwriteDisk) {
+            val appCtx = getApplication<Application>()
+            val hasDiskFile = com.example.util.PornhubCoverCache.getCachedCoverFileInMemory(appCtx, scene.id) != null
+            if (hdUrlChanged || !hasDiskFile) {
+                com.example.util.PornhubCoverCache.cacheCoverFromUrl(
+                    context = appCtx,
+                    sceneId = scene.id,
+                    coverUrl = freshCover,
+                    forceOverwrite = hdUrlChanged && forceOverwriteDisk
+                )
+            }
+        }
 
-        propagateRefreshedSceneCoverToHome(scene, freshCover, fallbackCover)
+        if (hdUrlChanged || scene.coverUrl?.trim().orEmpty() != freshCover) {
+            propagateRefreshedSceneCoverToHome(scene, freshCover, fallbackCover)
+        }
 
         var savedChanged = false
         updateSavedCatalogScenesLocked { currentSaved ->
@@ -18714,13 +18909,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             awaitAndPersistLatestHistoryScenes()
         }
 
-        val allExistingLinks = repository.allLinks.first()
-        for (link in allExistingLinks) {
-            if (com.example.data.util.SceneSavePolicy.doesLinkMatchCatalogScene(link, scene) &&
-                link.coverImage != freshCover
-            ) {
-                val updatedGallery = (listOfNotNull(fallbackCover) + link.galleryUrls).distinct()
-                repository.insertLink(link.copy(coverImage = freshCover, galleryUrls = updatedGallery))
+        if (syncAllLinks || savedChanged || historyChanged) {
+            val allExistingLinks = repository.allLinks.first()
+            for (link in allExistingLinks) {
+                if (com.example.data.util.SceneSavePolicy.doesLinkMatchCatalogScene(link, scene) &&
+                    link.coverImage != freshCover
+                ) {
+                    val updatedGallery = (listOfNotNull(fallbackCover) + link.galleryUrls).distinct()
+                    repository.insertLink(link.copy(coverImage = freshCover, galleryUrls = updatedGallery))
+                }
             }
         }
     }
@@ -20886,7 +21083,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             onFileMissing?.invoke()
             return
         }
-        recordWatchedScene(download.toStashScene())
+        val downloadedScene = download.toStashScene()
         val displayTitle = if (download.isJavStash) {
             download.javCode?.takeIf { it.isNotBlank() } ?: download.title
         } else {
@@ -20911,6 +21108,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _resolvingCardId.value = null
         _resolvingVideoStatus.value = null
         _activeInlineVideo.value = null
+        sharedPlayerManager.armOnActualPlaybackStarted(requireFreshPrepare = true) {
+            recordWatchedScene(downloadedScene)
+        }
         _activeVideo.value = ActiveVideoPlayback(
             title = displayTitle,
             qualities = listOf(

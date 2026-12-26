@@ -767,7 +767,7 @@ fun SavedScreen(
                             modifier = Modifier.testTag("saved_screen_direct_play_button")
                         ) { iconSize, _ ->
                             Icon(
-                                imageVector = appIcon(AppIconRole.PLAY),
+                                imageVector = appIcon(AppIconRole.VIDEOCAM),
                                 contentDescription = stringResource(R.string.saved_screen_direct_play_cd),
                                 tint = palette.textPrimary,
                                 modifier = Modifier.size(iconSize)

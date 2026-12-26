@@ -4,8 +4,12 @@ import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedVisibilityScope
 import com.example.ui.components.SafeOverlayBackHandler
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -234,7 +238,8 @@ fun PhotosetScreen(
                 ) {
                     itemsIndexed(
                         items = items,
-                        key = { idx, item -> "${idx}_${item.originalUrl.ifBlank { item.thumbnailUrl }}" }
+                        key = { idx, item -> "${idx}_${item.originalUrl.ifBlank { item.thumbnailUrl }}" },
+                        contentType = { _, _ -> "photoset_photo_card" }
                     ) { index, item ->
                         val isJavPhotosetItem = isJavStash ||
                             item.originalUrl.contains("pics.dmm.co.jp", ignoreCase = true) ||
@@ -246,7 +251,15 @@ fun PhotosetScreen(
                             preferOriginalDirect = settings.highQualityJavPhotoset && isJavPhotosetItem,
                             onClick = {
                                 activePreviewIndex = index
-                            }
+                            },
+                            modifier = Modifier.animateItem(
+                                fadeInSpec = null,
+                                placementSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Spring.StiffnessMediumLow
+                                ),
+                                fadeOutSpec = null
+                            )
                         )
                     }
                 }
@@ -289,7 +302,8 @@ private fun PhotosetMasonryCard(
     index: Int,
     isBetaTest: Boolean,
     preferOriginalDirect: Boolean = false,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val fallbackThumbUrl = remember(item.thumbnailUrl, item.originalUrl) {
         Vipercrape.getThumbnailUrl(item.thumbnailUrl.ifBlank { item.originalUrl })
@@ -301,28 +315,24 @@ private fun PhotosetMasonryCard(
             fallbackThumbUrl
         }
     }
-    val placeholderRatio = remember(index) {
-        when (index % 4) {
-            0 -> 0.72f
-            1 -> 0.86f
-            2 -> 0.68f
-            else -> 0.79f
-        }
-    }
+    // Use a single balanced 3:4 portrait placeholder ratio to avoid chaotic alternating jumps while loading
+    val placeholderRatio = 0.75f
 
-    val cachedRatio = remember(displayUrl) {
+    val cachedRatio = remember(displayUrl, fallbackThumbUrl) {
         com.example.ui.components.PhotosetAspectRatioCache.get(displayUrl)
+            ?: com.example.ui.components.PhotosetAspectRatioCache.get(fallbackThumbUrl)
     }
     var isLoaded by remember(displayUrl) { mutableStateOf(false) }
     var wasInstantMemoryHit by remember(displayUrl) { mutableStateOf(cachedRatio != null) }
     var resolvedRatio by remember(displayUrl) { mutableStateOf(cachedRatio) }
+    var hasResolvedRatio by remember(displayUrl) { mutableStateOf(cachedRatio != null) }
     var animateRatioChange by remember(displayUrl) { mutableStateOf(false) }
 
     val targetRatio = resolvedRatio ?: placeholderRatio
     val smoothAspectRatio by animateFloatAsState(
         targetValue = targetRatio,
         animationSpec = if (animateRatioChange) {
-            com.example.ui.components.AppMotion.DefaultFloatSpec
+            tween(durationMillis = 220, easing = FastOutSlowInEasing)
         } else {
             snap()
         },
@@ -346,25 +356,34 @@ private fun PhotosetMasonryCard(
             if (state.result.dataSource == coil.decode.DataSource.MEMORY_CACHE) {
                 wasInstantMemoryHit = true
             }
+            isLoaded = true
+        },
+        onResolvedImageSuccess = { state, resolvedUrl ->
+            if (state.result.dataSource == coil.decode.DataSource.MEMORY_CACHE) {
+                wasInstantMemoryHit = true
+            }
             val drawable = state.result.drawable
             val w = drawable.intrinsicWidth
             val h = drawable.intrinsicHeight
             if (w > 0 && h > 0) {
-                val decodedRatio = (w.toFloat() / h.toFloat()).coerceIn(0.45f, 2.2f)
+                val decodedRatio = (w.toFloat() / h.toFloat()).coerceIn(0.55f, 1.90f)
+                com.example.ui.components.PhotosetAspectRatioCache.put(resolvedUrl, decodedRatio)
                 com.example.ui.components.PhotosetAspectRatioCache.put(displayUrl, decodedRatio)
-                val previousRatio = resolvedRatio ?: placeholderRatio
-                val significantDelta = kotlin.math.abs(decodedRatio - previousRatio) > 0.03f
-                animateRatioChange = cachedRatio == null && !wasInstantMemoryHit && significantDelta
-                resolvedRatio = decodedRatio
+                if (!hasResolvedRatio) {
+                    val previousRatio = resolvedRatio ?: placeholderRatio
+                    val significantDelta = kotlin.math.abs(decodedRatio - previousRatio) > 0.04f
+                    animateRatioChange = cachedRatio == null && !wasInstantMemoryHit && significantDelta
+                    resolvedRatio = decodedRatio
+                    hasResolvedRatio = true
+                }
             }
-            isLoaded = true
         },
         onImageError = {
             isLoaded = true
         },
         onClick = onClick,
         imageModifier = Modifier.fillMaxSize(),
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .aspectRatio(smoothAspectRatio)
             .testTag("photoset_grid_item_$index")

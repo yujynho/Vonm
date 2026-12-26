@@ -7,9 +7,12 @@ import android.os.Looper
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import java.io.ByteArrayInputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -204,14 +207,16 @@ internal object InstagramWebBridge {
 
   function pauseVideos() {
     try {
-      var vids = document.querySelectorAll('video');
+      var vids = document.querySelectorAll('video, audio');
       for (var i = 0; i < vids.length; i++) {
         vids[i].muted = true;
+        vids[i].preload = 'none';
         if (!vids[i].paused) vids[i].pause();
+        if (vids[i].getAttribute('src')) vids[i].removeAttribute('src');
       }
     } catch (e) {}
   }
-  setInterval(pauseVideos, 1500);
+  setInterval(pauseVideos, 800);
 
   // Hook window.fetch
   var origFetch = window.fetch;
@@ -431,6 +436,17 @@ internal object InstagramWebBridge {
         }
     }
 
+    private fun emptyWebResponse(mimeType: String): WebResourceResponse {
+        return WebResourceResponse(
+            mimeType,
+            "UTF-8",
+            200,
+            "OK",
+            emptyMap(),
+            ByteArrayInputStream(ByteArray(0))
+        )
+    }
+
     private fun syncSessionCookies(session: InstagramSession) {
         runCatching {
             val cm = CookieManager.getInstance()
@@ -498,6 +514,63 @@ internal object InstagramWebBridge {
 
                 override fun onPageFinished(view: WebView?, url: String?) {
                     view?.evaluateJavascript(SPY_INSTALL_JS, null)
+                }
+
+                override fun shouldInterceptRequest(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): WebResourceResponse? {
+                    val req = request ?: return null
+                    if (req.isForMainFrame) return null
+                    val url = req.url?.toString()?.lowercase(Locale.US).orEmpty()
+                    if (url.isBlank()) return null
+                    val path = req.url?.encodedPath?.lowercase(Locale.US).orEmpty()
+                    val accept = req.requestHeaders?.entries
+                        ?.firstOrNull { it.key.equals("accept", ignoreCase = true) }
+                        ?.value?.lowercase(Locale.US).orEmpty()
+
+                    val isTelemetry = url.contains("/logging_client_events") ||
+                        url.contains("/ajax/bz") ||
+                        url.contains("/ajax/qm") ||
+                        url.contains("/api/v1/loom/") ||
+                        url.contains("facebook.com/tr") ||
+                        url.contains("doubleclick.net") ||
+                        url.contains("google-analytics.com") ||
+                        url.contains("sentry.io")
+                    val isVideoOrAudio = path.endsWith(".mp4") ||
+                        path.endsWith(".m4v") ||
+                        path.endsWith(".m4a") ||
+                        path.endsWith(".webm") ||
+                        path.endsWith(".mp3") ||
+                        path.endsWith(".aac") ||
+                        path.endsWith(".ogg") ||
+                        path.endsWith(".m3u8") ||
+                        path.endsWith(".mpd") ||
+                        accept.startsWith("video/") ||
+                        accept.startsWith("audio/") ||
+                        (url.contains("bytestart=") && (url.contains("cdninstagram.com") || url.contains("fbcdn.net")))
+                    val isFont = path.endsWith(".woff2") ||
+                        path.endsWith(".woff") ||
+                        path.endsWith(".ttf") ||
+                        path.endsWith(".otf") ||
+                        path.endsWith(".eot") ||
+                        accept.contains("font/")
+                    val isCss = path.endsWith(".css") || accept.contains("text/css")
+                    val isCdnImage = (path.endsWith(".jpg") ||
+                        path.endsWith(".jpeg") ||
+                        path.endsWith(".png") ||
+                        path.endsWith(".webp") ||
+                        path.endsWith(".avif") ||
+                        path.endsWith(".gif") ||
+                        path.endsWith(".ico") ||
+                        path.endsWith(".svg")) &&
+                        (url.contains("cdninstagram.com") || url.contains("fbcdn.net") || url.contains("scontent"))
+
+                    return when {
+                        isCss -> emptyWebResponse("text/css")
+                        isTelemetry || isVideoOrAudio || isFont || isCdnImage -> emptyWebResponse("text/plain")
+                        else -> null
+                    }
                 }
             }
             // Give the headless WebView a realistic phone viewport so IntersectionObserver

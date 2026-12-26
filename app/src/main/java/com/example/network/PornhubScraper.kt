@@ -2244,6 +2244,19 @@ object PornhubScraper {
     private val PH_SMALL_DIM_PATH_REGEX = Regex("""/(?:160x120|240x180|320x180|320x240|420x236|460x260|480x270|534x300|640x360|medium|small)/""", RegexOption.IGNORE_CASE)
 
     /**
+     * Returns true when a Pornhub CDN (`phncdn.com`) URL still contains low-resolution
+     * resize directives such as `(m=...)` / `(mh=...)` or small dimension segments.
+     */
+    fun isLowResThumbnailUrl(rawUrl: String?): Boolean {
+        val clean = rawUrl?.trim().orEmpty()
+        if (clean.isEmpty() || !clean.contains("phncdn.com", ignoreCase = true)) return false
+        val queryIdx = clean.indexOf('?')
+        val pathPart = if (queryIdx >= 0) clean.substring(0, queryIdx) else clean
+        return PH_TRANSFORM_TOKEN_REGEX.containsMatchIn(pathPart) ||
+            PH_SMALL_DIM_PATH_REGEX.containsMatchIn(pathPart)
+    }
+
+    /**
      * Upgrades compressed Pornhub CDN (`phncdn.com`) listing thumbnail URLs (which typically carry
      * low-res resize directives such as `(m=eaf8Ggaaaa)(mh=...)` or `/240x180/`) to their full-resolution
      * original poster URLs. Non-phncdn URLs are returned unchanged.

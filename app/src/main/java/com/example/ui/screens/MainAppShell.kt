@@ -54,6 +54,9 @@ import com.example.ui.theme.icons.AppIconRole
 import com.example.ui.theme.icons.appIcon
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.haze
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 private val DialogScrim = Color.Black.copy(alpha = 0.65f)
 
@@ -105,14 +108,42 @@ val LocalLandscapeLogoState = compositionLocalOf { LandscapeLogoOverlayState() }
 
 @Immutable
 data class PornhubHdCoverState(
-    val hdCoversByViewKey: Map<String, String> = emptyMap(),
+    val hdCoversFlow: StateFlow<Map<String, String>>? = null,
     val onRequestHdCover: ((com.example.network.StashScene) -> Unit)? = null
 ) {
-    fun resolveHdCover(scene: com.example.network.StashScene): String? {
-        val vk = com.example.util.PornhubCoverCache.extractViewKey(scene)
-            ?.lowercase(java.util.Locale.US)
-            ?: return null
-        return hdCoversByViewKey[vk]
+    /**
+     * Observes ONLY the HD cover entry matching [scene]'s viewKey so resolving one card's
+     * cover never recomposes unrelated cards or the root app shell.
+     */
+    @Composable
+    fun rememberHdCover(
+        scene: com.example.network.StashScene,
+        enabled: Boolean = true
+    ): String? {
+        val flow = hdCoversFlow
+        val vk = remember(enabled, scene.id, scene.studioUrl, scene.sceneUrls) {
+            if (!enabled || flow == null) {
+                null
+            } else {
+                com.example.util.PornhubCoverCache.extractViewKey(scene)
+                    ?.lowercase(java.util.Locale.US)
+            }
+        }
+        val perKeyFlow = remember(flow, vk) {
+            if (flow == null || vk == null) {
+                null
+            } else {
+                flow.map { it[vk] }.distinctUntilChanged()
+            }
+        }
+        val initial = remember(flow, vk) {
+            if (flow == null || vk == null) null else flow.value[vk]
+        }
+        return if (perKeyFlow != null) {
+            perKeyFlow.collectAsStateWithLifecycle(initialValue = initial).value
+        } else {
+            null
+        }
     }
 }
 
@@ -148,7 +179,6 @@ fun MainAppShell(viewModel: MainViewModel) {
     val activeSettingsSection by viewModel.activeSettingsSection.collectAsStateWithLifecycle()
     val allActors by viewModel.allActors.collectAsStateWithLifecycle()
     val savedActorIndex = remember(allActors) { com.example.data.util.ActorLookupIndex(allActors) }
-    val pornhubHdCovers by viewModel.pornhubHdCovers.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
     LaunchedEffect(context) {
@@ -334,11 +364,16 @@ fun MainAppShell(viewModel: MainViewModel) {
         activeSettingsSection != com.example.ui.SettingsSection.MAIN_MENU
     val showRadialArcOnScreen = isRadialNavEnabled && currentScreen.isRadialArcDestination()
     val effectiveRouteShowsNav = currentScreen.routePolicy.showBottomBar || showRadialArcOnScreen
-    val shouldShowBottomBar = activeVideo == null &&
+    val isAnyMiniplayerActive by com.example.ui.player.VideoPlaybackOverlayTracker.isAnyMiniplayerActive.collectAsStateWithLifecycle()
+    val isAnyVideoPlaying = activeVideo != null ||
+        activeInlineVideo != null ||
+        isAnyMiniplayerActive
+    val shouldShowBottomBar = !isAnyVideoPlaying &&
         effectiveRouteShowsNav &&
         !(currentScreen.routePolicy.hideBottomBarOnSettingsSubScreen && isSettingsSubScreen)
     val sysNavBottomDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     var measuredNavBarHeightPx by remember { mutableIntStateOf(0) }
+    // Keep reserved list insets tied only to route/fullscreen state so inline playback never jumps scroll layouts.
     val shouldReserveBottomBarInset = activeVideo == null &&
         effectiveRouteShowsNav &&
         !(currentScreen.routePolicy.hideBottomBarOnSettingsSubScreen && isSettingsSubScreen)
@@ -377,9 +412,9 @@ fun MainAppShell(viewModel: MainViewModel) {
         com.example.ui.components.LocalSavedActorIndex provides savedActorIndex,
         com.example.ui.components.LocalSavedSceneLookup provides savedSceneLookup,
         com.example.ui.components.LocalHistorySceneLookup provides historySceneLookup,
-        LocalPornhubHdCoverState provides remember(pornhubHdCovers) {
+        LocalPornhubHdCoverState provides remember(viewModel) {
             PornhubHdCoverState(
-                hdCoversByViewKey = pornhubHdCovers,
+                hdCoversFlow = viewModel.pornhubHdCovers,
                 onRequestHdCover = viewModel::requestPornhubCoverRefresh
             )
         }

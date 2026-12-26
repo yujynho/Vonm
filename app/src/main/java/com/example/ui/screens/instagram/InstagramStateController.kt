@@ -213,6 +213,7 @@ class InstagramViewModel(application: Application) : AndroidViewModel(applicatio
         if (switchedAccount) {
             cancelAllJobs()
             InstagramClient.clearCache()
+            com.example.network.InstagramMediaCache.clearVideoCache(appContext)
             upgradedMediaIds.clear()
             upgradedStoryIds.clear()
             _profileStates.value = emptyMap()
@@ -241,6 +242,7 @@ class InstagramViewModel(application: Application) : AndroidViewModel(applicatio
     fun signOut() {
         cancelAllJobs()
         InstagramClient.clearCache()
+        com.example.network.InstagramMediaCache.clearVideoCache(appContext)
         upgradedMediaIds.clear()
         upgradedStoryIds.clear()
         feedCachedAtMs = 0L

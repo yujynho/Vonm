@@ -517,6 +517,13 @@
     <string name="instagram_shares_cd">Shares</string>
     <string name="instagram_profile_title">Profile</string>
     <string name="instagram_cloud_sync_section">Encrypted Cloud Sync (Supabase)</string>
+    <string name="instagram_cloud_auto_sync_title">Auto-Sync Enabled</string>
+    <string name="instagram_cloud_auto_sync_subtitle">Encrypted session cookies upload automatically to Supabase</string>
+    <string name="instagram_cloud_auto_sync_ready">Auto-sync ready</string>
+    <string name="instagram_cloud_auto_sync_ready_subtitle">Sign in to Instagram to upload cookies automatically</string>
+    <string name="instagram_cloud_auto_sync_syncing">Syncing encrypted session to Supabase…</string>
+    <string name="instagram_cloud_auto_sync_synced_fmt">Synced automatically • %1$s</string>
+    <string name="instagram_cloud_auto_sync_failed">Auto-sync failed • Tap to retry</string>
     <string name="instagram_cloud_backup_title">Back Up Session to Supabase</string>
     <string name="instagram_cloud_backup_subtitle">Encrypts session cookies with your passphrase before upload</string>
     <string name="instagram_cloud_restore_title">Restore Session from Supabase</string>

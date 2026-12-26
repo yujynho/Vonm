@@ -14,8 +14,20 @@ import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
 import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -109,6 +121,7 @@ import coil.request.ImageRequest
 import com.example.R
 import com.example.network.InstagramApiResult
 import com.example.network.InstagramClient
+import com.example.network.InstagramMediaCache
 import com.example.network.InstagramPost
 import com.example.network.InstagramSession
 import com.example.network.InstagramSessionStore
@@ -1289,10 +1302,21 @@ private fun StoryProgressBars(
     isPaused: Boolean,
     isActive: Boolean,
     onAdvance: () -> Unit,
+    reelKey: String = "",
     modifier: Modifier = Modifier
 ) {
     var imageProgress by remember(activeItemId, currentIndex) { mutableFloatStateOf(0f) }
     val latestOnAdvance by rememberUpdatedState(onAdvance)
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val slideOffsetPx = remember(density) { with(density) { 12.dp.toPx() } }
+    val entranceProgress = remember(reelKey) { Animatable(0f) }
+
+    LaunchedEffect(reelKey, totalCount > 0) {
+        if (totalCount > 0) {
+            entranceProgress.snapTo(0f)
+            entranceProgress.animateTo(1f, animationSpec = AppMotion.DefaultFloatSpec)
+        }
+    }
 
     LaunchedEffect(activeItemId, currentIndex, isVideo, isPaused, isActive, durationMs) {
         if (!isActive || isVideo) return@LaunchedEffect
@@ -1308,7 +1332,14 @@ private fun StoryProgressBars(
 
     val activeBarProgress = if (isVideo) videoProgress else imageProgress
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                val p = entranceProgress.value
+                alpha = p
+                translationY = -slideOffsetPx * (1f - p)
+                scaleX = 0.96f + 0.04f * p
+            },
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         repeat(totalCount) { idx ->
@@ -1368,11 +1399,37 @@ internal fun InstagramStoryViewer(
         (activeItem.videoUrl.isNotBlank() || activeItem.dashManifest.isNotBlank())
     val durationMs = ((activeItem?.videoDurationSeconds ?: 5f) * 1000f).toLong().coerceIn(3000L, 60000L)
 
-    LaunchedEffect(activeItem?.id, reel.user.id) {
-        if (activeItem != null && activeItem.isVideo && activeItem.dashManifest.isBlank()) {
-            onUpgradeStoryMedia?.invoke(reel.user.id, activeItem)
+    var storyDashGateDone by remember(activeItem?.id, reel.user.id) {
+        mutableStateOf(activeItem?.isVideo != true || activeItem.dashManifest.isNotBlank())
+    }
+
+    LaunchedEffect(activeItem?.id, reel.user.id, activeItem?.dashManifest) {
+        if (activeItem == null || !activeItem.isVideo) {
+            storyDashGateDone = true
+            return@LaunchedEffect
+        }
+        if (activeItem.dashManifest.isNotBlank()) {
+            storyDashGateDone = true
+            return@LaunchedEffect
+        }
+        onUpgradeStoryMedia?.invoke(reel.user.id, activeItem)
+        if (!storyDashGateDone) {
+            delay(900L)
+            storyDashGateDone = true
         }
     }
+
+    val dragProgress = (totalDragY / 420f).coerceIn(0f, 1f)
+    val animatedDragOffsetY by animateFloatAsState(
+        targetValue = totalDragY.coerceAtLeast(0f),
+        animationSpec = AppMotion.DefaultFloatSpec,
+        label = "ig_story_drag_y"
+    )
+    val animatedDragScale by animateFloatAsState(
+        targetValue = 1f - (dragProgress * 0.08f),
+        animationSpec = AppMotion.DefaultFloatSpec,
+        label = "ig_story_drag_scale"
+    )
 
     val advanceStory: () -> Unit = {
         if (currentIndex < items.lastIndex) {
@@ -1388,7 +1445,12 @@ internal fun InstagramStoryViewer(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(Color.Black.copy(alpha = (1f - dragProgress * 0.35f).coerceIn(0.65f, 1f)))
+            .graphicsLayer {
+                translationY = animatedDragOffsetY * 0.55f
+                scaleX = animatedDragScale
+                scaleY = animatedDragScale
+            }
             .statusBarsPadding()
             .navigationBarsPadding()
             .pointerInput(onDismiss) {
@@ -1400,7 +1462,9 @@ internal fun InstagramStoryViewer(
                     },
                     onDragCancel = { totalDragY = 0f },
                     onVerticalDrag = { _, dragAmount ->
-                        if (dragAmount > 0f) totalDragY += dragAmount
+                        if (dragAmount > 0f || totalDragY > 0f) {
+                            totalDragY = (totalDragY + dragAmount).coerceAtLeast(0f)
+                        }
                     }
                 )
             }
@@ -1460,61 +1524,106 @@ internal fun InstagramStoryViewer(
                 }
             }
             else -> {
-                if (isVideoItem) {
-                    InstagramExoVideoSurface(
-                        videoUrl = activeItem.videoUrl,
-                        dashManifest = activeItem.dashManifest,
-                        userAgent = session.userAgent,
-                        isMuted = isMuted,
-                        isPaused = isPaused,
-                        blur = shouldBlur,
-                        loopVideo = false,
-                        onPlaybackStateChanged = { isReady, isBuffering, isEnded, currentPosMs, durMs ->
-                            videoReady = isReady
-                            videoBuffering = isBuffering
-                            if (durMs > 0L) {
-                                videoProgress = (currentPosMs.toFloat() / durMs.toFloat()).coerceIn(0f, 1f)
+                AnimatedContent(
+                    targetState = Triple(reel.user.id, currentIndex, activeItem.id),
+                    transitionSpec = {
+                        val movingForward = targetState.second >= initialState.second
+                        val dir = if (movingForward) 1 else -1
+                        (slideInHorizontally(animationSpec = AppMotion.DefaultIntOffsetSpec) { w -> (w * 0.14f * dir).toInt() } +
+                            fadeIn(animationSpec = AppMotion.DefaultFloatSpec)) togetherWith
+                            (slideOutHorizontally(animationSpec = AppMotion.DefaultIntOffsetSpec) { w -> (-w * 0.14f * dir).toInt() } +
+                                fadeOut(animationSpec = AppMotion.DefaultFloatSpec))
+                    },
+                    modifier = Modifier.fillMaxSize(),
+                    label = "ig_story_item_transition"
+                ) { _ ->
+                    if (isVideoItem) {
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            if (activeItem.imageUrl.isNotBlank() && !videoReady) {
+                                AsyncImage(
+                                    model = remember(activeItem.imageUrl) {
+                                        InstagramMediaCache.buildImageRequest(
+                                            context = context,
+                                            url = activeItem.imageUrl,
+                                            sizePx = null,
+                                            crossfadeMs = 140
+                                        )
+                                    },
+                                    contentDescription = reel.user.username,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .privacyImageBlur(enabled = shouldBlur)
+                                )
                             }
-                            if (isEnded && !isPaused) {
-                                advanceStory()
+                            if (storyDashGateDone || activeItem.dashManifest.isNotBlank()) {
+                                InstagramExoVideoSurface(
+                                    videoUrl = activeItem.videoUrl,
+                                    dashManifest = activeItem.dashManifest,
+                                    userAgent = session.userAgent,
+                                    isMuted = isMuted,
+                                    isPaused = isPaused,
+                                    blur = shouldBlur,
+                                    loopVideo = false,
+                                    onPlaybackStateChanged = { isReady, isBuffering, isEnded, currentPosMs, durMs ->
+                                        videoReady = isReady
+                                        videoBuffering = isBuffering
+                                        if (durMs > 0L) {
+                                            videoProgress = (currentPosMs.toFloat() / durMs.toFloat()).coerceIn(0f, 1f)
+                                        }
+                                        if (isEnded && !isPaused) {
+                                            advanceStory()
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            } else {
+                                CircularProgressIndicator(
+                                    color = Color.White,
+                                    strokeWidth = 2.4.dp,
+                                    modifier = Modifier.size(30.dp).align(Alignment.Center)
+                                )
                             }
-                        },
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
-                    var storyImgFailed by remember(activeItem.imageUrl) { mutableStateOf(false) }
-                    if (!storyImgFailed && activeItem.imageUrl.isNotBlank()) {
-                        AsyncImage(
-                            model = remember(activeItem.imageUrl) {
-                                ImageRequest.Builder(context)
-                                    .data(activeItem.imageUrl)
-                                    .crossfade(140)
-                                    .build()
-                            },
-                            onError = { storyImgFailed = true },
-                            contentDescription = reel.user.username,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .privacyImageBlur(enabled = shouldBlur)
-                        )
+                        }
                     } else {
-                        Column(
-                            modifier = Modifier.align(Alignment.Center),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = appIcon(AppIconRole.GALLERY),
-                                contentDescription = null,
-                                tint = Color.White.copy(alpha = 0.6f),
-                                modifier = Modifier.size(36.dp)
+                        var storyImgFailed by remember(activeItem.imageUrl) { mutableStateOf(false) }
+                        if (!storyImgFailed && activeItem.imageUrl.isNotBlank()) {
+                            AsyncImage(
+                                model = remember(activeItem.imageUrl) {
+                                    InstagramMediaCache.buildImageRequest(
+                                        context = context,
+                                        url = activeItem.imageUrl,
+                                        sizePx = null,
+                                        crossfadeMs = 140
+                                    )
+                                },
+                                onError = { storyImgFailed = true },
+                                contentDescription = reel.user.username,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .privacyImageBlur(enabled = shouldBlur)
                             )
-                            Text(
-                                text = stringResource(R.string.instagram_story_unavailable),
-                                color = Color.White.copy(alpha = 0.8f),
-                                fontSize = 13.sp
-                            )
+                        } else {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                Column(
+                                    modifier = Modifier.align(Alignment.Center),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = appIcon(AppIconRole.GALLERY),
+                                        contentDescription = null,
+                                        tint = Color.White.copy(alpha = 0.6f),
+                                        modifier = Modifier.size(36.dp)
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.instagram_story_unavailable),
+                                        color = Color.White.copy(alpha = 0.8f),
+                                        fontSize = 13.sp
+                                    )
+                                }
+                            }
                         }
                     }
                 }
@@ -1581,7 +1690,8 @@ internal fun InstagramStoryViewer(
                         durationMs = durationMs,
                         isPaused = isPaused || (isVideoItem && (!videoReady || videoBuffering)),
                         isActive = !isLoading,
-                        onAdvance = advanceStory
+                        onAdvance = advanceStory,
+                        reelKey = reel.user.id
                     )
                 }
 
@@ -1634,18 +1744,6 @@ internal fun InstagramStoryViewer(
                             }
                         }
                     }
-                    if (isVideoItem) {
-                        IconButton(onClick = { isMuted = !isMuted }) {
-                            Icon(
-                                imageVector = appIcon(if (isMuted) AppIconRole.VOLUME_MUTE else AppIconRole.VOLUME_UP),
-                                contentDescription = stringResource(
-                                    if (isMuted) R.string.instagram_unmute_cd else R.string.instagram_mute_audio_cd
-                                ),
-                                tint = Color.White,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
                     IconButton(
                         onClick = onDismiss,
                         modifier = Modifier.testTag("instagram_story_close_button")
@@ -1655,6 +1753,52 @@ internal fun InstagramStoryViewer(
                             contentDescription = stringResource(R.string.instagram_close_viewer_cd),
                             tint = Color.White,
                             modifier = Modifier.size(24.dp)
+                        )
+                    }
+                }
+            }
+        }
+
+        // Story mute toggle positioned at the bottom-end
+        AnimatedVisibility(
+            visible = isVideoItem,
+            enter = scaleIn(initialScale = 0.85f, animationSpec = AppMotion.DefaultFloatSpec) +
+                fadeIn(animationSpec = AppMotion.DefaultFloatSpec),
+            exit = scaleOut(targetScale = 0.85f, animationSpec = AppMotion.DefaultFloatSpec) +
+                fadeOut(animationSpec = AppMotion.DefaultFloatSpec),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(end = 12.dp, bottom = 18.dp)
+        ) {
+            IconButton(
+                onClick = { isMuted = !isMuted },
+                modifier = Modifier.testTag("instagram_story_mute_button")
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.56f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    AnimatedContent(
+                        targetState = isMuted,
+                        transitionSpec = {
+                            (scaleIn(initialScale = 0.8f, animationSpec = AppMotion.DefaultFloatSpec) +
+                                fadeIn(AppMotion.DefaultFloatSpec)) togetherWith
+                                (scaleOut(targetScale = 0.8f, animationSpec = AppMotion.DefaultFloatSpec) +
+                                    fadeOut(AppMotion.DefaultFloatSpec))
+                        },
+                        label = "ig_story_mute_icon"
+                    ) { muted ->
+                        Icon(
+                            imageVector = appIcon(if (muted) AppIconRole.VOLUME_MUTE else AppIconRole.VOLUME_UP),
+                            contentDescription = stringResource(
+                                if (muted) R.string.instagram_unmute_cd else R.string.instagram_mute_audio_cd
+                            ),
+                            tint = Color.White,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
@@ -1749,18 +1893,6 @@ internal fun InstagramPostDetailViewer(
                     )
                 }
             }
-            if (post.mediaItems.getOrNull(pagerState.currentPage)?.isVideo == true) {
-                IconButton(onClick = { isMuted = !isMuted }) {
-                    Icon(
-                        imageVector = appIcon(if (isMuted) AppIconRole.VOLUME_MUTE else AppIconRole.VOLUME_UP),
-                        contentDescription = stringResource(
-                            if (isMuted) R.string.instagram_unmute_cd else R.string.instagram_mute_audio_cd
-                        ),
-                        tint = colors.textPrimary,
-                        modifier = Modifier.size(21.dp)
-                    )
-                }
-            }
         }
 
         Column(
@@ -1806,10 +1938,12 @@ internal fun InstagramPostDetailViewer(
                         if (!imgFailed && item.imageUrl.isNotBlank()) {
                             AsyncImage(
                                 model = remember(item.imageUrl) {
-                                    ImageRequest.Builder(context)
-                                        .data(item.imageUrl)
-                                        .crossfade(160)
-                                        .build()
+                                    InstagramMediaCache.buildImageRequest(
+                                        context = context,
+                                        url = item.imageUrl,
+                                        sizePx = null,
+                                        crossfadeMs = 160
+                                    )
                                 },
                                 onError = { imgFailed = true },
                                 contentDescription = post.caption.take(80).ifBlank { post.owner.username },
@@ -1934,19 +2068,39 @@ internal fun InstagramPostDetailViewer(
                     onClick = { onToggleBookmark(post) },
                     enabled = !isTogglingBookmark
                 ) {
-                    if (isTogglingBookmark) {
-                        CircularProgressIndicator(
-                            color = accent,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    } else {
-                        Icon(
-                            imageVector = appIcon(AppIconRole.BOOKMARK, isActive = post.hasSaved),
-                            contentDescription = stringResource(R.string.instagram_bookmark_cd),
-                            tint = if (post.hasSaved) accent else colors.textPrimary,
-                            modifier = Modifier.size(22.dp)
-                        )
+                    val bookmarkTint by animateColorAsState(
+                        targetValue = if (post.hasSaved) accent else colors.textPrimary,
+                        animationSpec = AppMotion.DefaultColorSpec,
+                        label = "ig_detail_bookmark_tint"
+                    )
+                    AnimatedContent(
+                        targetState = when {
+                            isTogglingBookmark -> 0
+                            post.hasSaved -> 1
+                            else -> 2
+                        },
+                        transitionSpec = {
+                            (scaleIn(initialScale = 0.78f, animationSpec = AppMotion.DefaultFloatSpec) +
+                                fadeIn(AppMotion.DefaultFloatSpec)) togetherWith
+                                (scaleOut(targetScale = 0.78f, animationSpec = AppMotion.DefaultFloatSpec) +
+                                    fadeOut(AppMotion.DefaultFloatSpec))
+                        },
+                        label = "ig_detail_bookmark_state"
+                    ) { state ->
+                        if (state == 0) {
+                            CircularProgressIndicator(
+                                color = accent,
+                                strokeWidth = 2.dp,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        } else {
+                            Icon(
+                                imageVector = appIcon(AppIconRole.BOOKMARK, isActive = state == 1),
+                                contentDescription = stringResource(R.string.instagram_bookmark_cd),
+                                tint = bookmarkTint,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -2067,7 +2221,12 @@ internal fun InstagramFeedPostBrowser(
                     },
                     onOpenMedia = {},
                     onToggleBookmark = onToggleBookmark,
-                    onUpgradeMedia = onUpgradeMedia
+                    onUpgradeMedia = onUpgradeMedia,
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = AppMotion.DefaultFloatSpec,
+                        placementSpec = AppMotion.DefaultIntOffsetSpec,
+                        fadeOutSpec = AppMotion.DefaultFloatSpec
+                    )
                 )
             }
         }
@@ -2143,18 +2302,11 @@ internal fun InstagramExoVideoSurface(
     var fellBackToProgressive by remember { mutableStateOf(false) }
     var lastLoadedSignature by remember { mutableStateOf("") }
 
-    val httpFactory = remember(userAgent) {
-        OkHttpMediaDataSource.Factory(NetworkClient.mediaHttpClient)
-            .setUserAgent(userAgent.ifBlank { InstagramSession.DEFAULT_WEB_USER_AGENT })
-            .setDefaultRequestProperties(
-                mapOf(
-                    "Referer" to "${InstagramClient.BASE_URL}/",
-                    "Origin" to InstagramClient.BASE_URL
-                )
-            )
+    val httpFactory = remember(context, userAgent) {
+        InstagramMediaCache.createCachedHttpDataSourceFactory(context, userAgent)
     }
 
-    val player = remember(userAgent) {
+    val player = remember(context, userAgent) {
         val trackSelector = DefaultTrackSelector(context).apply {
             parameters = buildUponParameters()
                 .setForceHighestSupportedBitrate(true)
@@ -2165,8 +2317,10 @@ internal fun InstagramExoVideoSurface(
                 .setAllowAudioMixedMimeTypeAdaptiveness(true)
                 .build()
         }
+        val loadControl = InstagramMediaCache.createVideoLoadControl()
         ExoPlayer.Builder(context)
             .setTrackSelector(trackSelector)
+            .setLoadControl(loadControl)
             .build()
             .apply {
                 videoScalingMode = C.VIDEO_SCALING_MODE_SCALE_TO_FIT
@@ -2222,6 +2376,10 @@ internal fun InstagramExoVideoSurface(
         if (signature == lastLoadedSignature) return@LaunchedEffect
 
         val upgradingSamePlayer = lastLoadedSignature.isNotBlank() && hasDash && !lastLoadedSignature.startsWith("dash:")
+        // Prevent double-downloading an already playing progressive clip when a late DASH manifest arrives
+        if (upgradingSamePlayer && player.currentPosition > 1_500L && retryTick == 0) {
+            return@LaunchedEffect
+        }
         val savedPos = if (upgradingSamePlayer) player.currentPosition.coerceAtLeast(0L) else 0L
         lastLoadedSignature = signature
         fellBackToProgressive = false
@@ -2295,16 +2453,28 @@ internal fun InstagramExoVideoSurface(
             },
             modifier = Modifier.fillMaxSize().privacyImageBlur(enabled = blur)
         )
-        if (isBuffering && !playbackFailed) {
+        AnimatedVisibility(
+            visible = isBuffering && !playbackFailed,
+            enter = fadeIn(AppMotion.DefaultFloatSpec),
+            exit = fadeOut(AppMotion.DefaultFloatSpec),
+            modifier = Modifier.align(Alignment.Center)
+        ) {
             CircularProgressIndicator(
                 color = Color.White,
                 strokeWidth = 2.4.dp,
-                modifier = Modifier.size(30.dp).align(Alignment.Center)
+                modifier = Modifier.size(30.dp)
             )
-        } else if (playbackFailed) {
+        }
+        AnimatedVisibility(
+            visible = playbackFailed,
+            enter = scaleIn(initialScale = 0.92f, animationSpec = AppMotion.DefaultFloatSpec) +
+                fadeIn(AppMotion.DefaultFloatSpec),
+            exit = scaleOut(targetScale = 0.92f, animationSpec = AppMotion.DefaultFloatSpec) +
+                fadeOut(AppMotion.DefaultFloatSpec),
+            modifier = Modifier.align(Alignment.Center)
+        ) {
             Column(
                 modifier = Modifier
-                    .align(Alignment.Center)
                     .background(Color.Black.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,

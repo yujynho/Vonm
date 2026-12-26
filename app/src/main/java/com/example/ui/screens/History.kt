@@ -1280,15 +1280,7 @@ private fun HistorySceneListRow(
         PornhubCoverCache.isPornhubScene(scene)
     }
     val pornhubHdCoverState = LocalPornhubHdCoverState.current
-    val resolvedHdPornhubCover = remember(
-        isPornhub,
-        pornhubHdCoverState.hdCoversByViewKey,
-        scene.id,
-        scene.studioUrl,
-        scene.sceneUrls
-    ) {
-        if (isPornhub) pornhubHdCoverState.resolveHdCover(scene) else null
-    }
+    val resolvedHdPornhubCover = pornhubHdCoverState.rememberHdCover(scene, enabled = isPornhub)
     val effectivePornhubRefreshCallback = onRequestPornhubCoverRefresh ?: pornhubHdCoverState.onRequestHdCover
 
     var localCoverFile by remember(scene.id, isSexMex, isPornhub, scene.coverUrl, resolvedHdPornhubCover) {
@@ -1317,7 +1309,8 @@ private fun HistorySceneListRow(
                 scene.coverUrl
             } else {
                 scene.fallbackCoverUrl
-            }
+            },
+            extraFallbacks = listOfNotNull(scene.fallbackCoverUrl)
         )
     }
 
@@ -1334,9 +1327,9 @@ private fun HistorySceneListRow(
         else -> null
     }
 
-    val stableCacheKey = remember(scene.id, effectiveCoverData, localCoverFile?.lastModified()) {
+    val stableCacheKey = remember(scene.id, effectiveCoverData) {
         when (effectiveCoverData) {
-            is File -> "file:${effectiveCoverData.absolutePath}:${effectiveCoverData.lastModified()}"
+            is File -> "file:${effectiveCoverData.absolutePath}"
             is String -> when {
                 isPornhub -> "ph_cover:$effectiveCoverData"
                 isSexMex -> "sm_cover:${scene.id.trim().lowercase(Locale.US)}:$effectiveCoverData"
@@ -1354,8 +1347,15 @@ private fun HistorySceneListRow(
             } else if (isPornhub) {
                 effectivePornhubRefreshCallback?.invoke(scene)
             }
-        } else if (isPornhub && resolvedHdPornhubCover == null && !triggeredRefresh && effectivePornhubRefreshCallback != null) {
-            kotlinx.coroutines.delay(200L)
+        } else if (
+            isPornhub &&
+            resolvedHdPornhubCover == null &&
+            localCoverFile == null &&
+            PornhubScraper.isLowResThumbnailUrl(scene.coverUrl) &&
+            !triggeredRefresh &&
+            effectivePornhubRefreshCallback != null
+        ) {
+            kotlinx.coroutines.delay(250L)
             triggeredRefresh = true
             effectivePornhubRefreshCallback.invoke(scene)
         }
@@ -1407,6 +1407,8 @@ private fun HistorySceneListRow(
                 .background(colors.fieldContainer)
         ) {
             var hasLoadedOnce by remember(scene.id) { mutableStateOf(false) }
+            var lastSuccessData by remember(scene.id) { mutableStateOf<Any?>(null) }
+            var lastSuccessKey by remember(scene.id) { mutableStateOf("") }
             var isCoverLoaded by remember(stableCacheKey) { mutableStateOf(effectiveCoverData == null) }
             var isCoverError by remember(stableCacheKey) { mutableStateOf(false) }
             var wasMemoryCacheHit by remember(stableCacheKey) { mutableStateOf(false) }
@@ -1417,8 +1419,11 @@ private fun HistorySceneListRow(
                 wasMemoryCacheHit = wasMemoryCacheHit || hasLoadedOnce,
                 label = "history_cover_alpha"
             )
+            val hasPreviousHistoryCover = lastSuccessData != null && lastSuccessKey.isNotEmpty()
+            val showPreviousHistoryUnderlay = hasPreviousHistoryCover &&
+                (lastSuccessKey != stableCacheKey || !isCoverLoaded || isCoverError)
 
-            if (coverImageAlpha < 0.99f && !hasLoadedOnce && effectiveCoverData != null && !isCoverError) {
+            if (!hasPreviousHistoryCover && coverImageAlpha < 0.99f && !hasLoadedOnce && effectiveCoverData != null && !isCoverError) {
                 val shimmerBrush = ShimmerBrush(targetValue = 900f)
                 Box(
                     modifier = Modifier
@@ -1429,77 +1434,97 @@ private fun HistorySceneListRow(
                 )
             }
 
-            if (effectiveCoverData != null && !isCoverError) {
-                val imgRequest = remember(effectiveCoverData, stableCacheKey, context, isJav) {
+            if (showPreviousHistoryUnderlay) {
+                val prevRequest = remember(lastSuccessData, lastSuccessKey, context, isJav) {
                     ImageRequest.Builder(context)
-                        .data(effectiveCoverData)
+                        .data(lastSuccessData)
                         .size(if (isJav) 552 else 520, if (isJav) 372 else 292)
                         .crossfade(false)
                         .allowHardware(true)
-                        .memoryCacheKey(stableCacheKey.ifBlank { null })
-                        .diskCacheKey(stableCacheKey.ifBlank { null })
+                        .memoryCacheKey(lastSuccessKey)
+                        .diskCacheKey(lastSuccessKey)
                         .build()
                 }
                 AsyncImage(
-                    model = imgRequest,
-                    contentDescription = displayTitle,
+                    model = prevRequest,
+                    contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    onSuccess = { state ->
-                        if (state.result.dataSource == coil.decode.DataSource.MEMORY_CACHE) {
-                            wasMemoryCacheHit = true
-                        }
-                        hasLoadedOnce = true
-                        isCoverLoaded = true
-                        isCoverError = false
-                        if (effectiveCoverData is String) {
-                            val appCtx = context.applicationContext
-                            val urlToCache = effectiveCoverData
-                            if (isSexMex && localCoverFile == null) {
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .privacyImageBlur(isBetaTest)
+                )
+            }
+
+            if (effectiveCoverData != null && (!isCoverError || hasPreviousHistoryCover)) {
+                if (!isCoverError) {
+                    val imgRequest = remember(effectiveCoverData, stableCacheKey, context, isJav) {
+                        ImageRequest.Builder(context)
+                            .data(effectiveCoverData)
+                            .size(if (isJav) 552 else 520, if (isJav) 372 else 292)
+                            .crossfade(false)
+                            .allowHardware(true)
+                            .memoryCacheKey(stableCacheKey.ifBlank { null })
+                            .diskCacheKey(stableCacheKey.ifBlank { null })
+                            .build()
+                    }
+                    AsyncImage(
+                        model = imgRequest,
+                        contentDescription = displayTitle,
+                        contentScale = ContentScale.Crop,
+                        onSuccess = { state ->
+                            if (state.result.dataSource == coil.decode.DataSource.MEMORY_CACHE) {
+                                wasMemoryCacheHit = true
+                            }
+                            lastSuccessData = effectiveCoverData
+                            lastSuccessKey = stableCacheKey
+                            hasLoadedOnce = true
+                            isCoverLoaded = true
+                            isCoverError = false
+                            if (effectiveCoverData is String && isSexMex && localCoverFile == null) {
+                                val appCtx = context.applicationContext
+                                val urlToCache = effectiveCoverData
                                 com.example.GoonyApplication.appScope.launch {
                                     runCatching {
                                         SexMexCoverCache.cacheCoverFromUrl(appCtx, scene.id, urlToCache)
                                     }
                                 }
-                            } else if (isPornhub && resolvedHdPornhubCover != null && urlToCache == resolvedHdPornhubCover) {
-                                com.example.GoonyApplication.appScope.launch {
-                                    runCatching {
-                                        PornhubCoverCache.cacheCoverFromUrl(
-                                            context = appCtx,
-                                            sceneId = scene.id,
-                                            coverUrl = urlToCache,
-                                            forceOverwrite = true
-                                        )
+                            }
+                        },
+                        onError = {
+                            if (candidateIndex < candidateUrls.lastIndex) {
+                                candidateIndex++
+                                isCoverLoaded = false
+                                isCoverError = false
+                            } else if (localCoverFile != null && effectiveCoverData != localCoverFile) {
+                                isCoverLoaded = false
+                                isCoverError = false
+                            } else {
+                                if (!triggeredRefresh) {
+                                    triggeredRefresh = true
+                                    if (isSexMex) {
+                                        onRequestSexMexCoverRefresh?.invoke(scene)
+                                    } else if (isPornhub) {
+                                        effectivePornhubRefreshCallback?.invoke(scene)
                                     }
                                 }
+                                isCoverLoaded = true
+                                isCoverError = true
                             }
-                        }
-                    },
-                    onError = {
-                        if (candidateIndex < candidateUrls.lastIndex) {
-                            candidateIndex++
-                            isCoverLoaded = false
-                            isCoverError = false
-                        } else if (localCoverFile != null && effectiveCoverData != localCoverFile) {
-                            isCoverLoaded = false
-                            isCoverError = false
-                        } else {
-                            if (!triggeredRefresh) {
-                                triggeredRefresh = true
-                                if (isSexMex) {
-                                    onRequestSexMexCoverRefresh?.invoke(scene)
-                                } else if (isPornhub) {
-                                    effectivePornhubRefreshCallback?.invoke(scene)
+                        },
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                alpha = if (hasPreviousHistoryCover && lastSuccessKey == stableCacheKey) {
+                                    1f
+                                } else if (hasPreviousHistoryCover && !isCoverLoaded) {
+                                    0f
+                                } else {
+                                    coverImageAlpha
                                 }
                             }
-                            isCoverLoaded = true
-                            isCoverError = true
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .graphicsLayer { alpha = coverImageAlpha }
-                        .privacyImageBlur(isBetaTest)
-                )
+                            .privacyImageBlur(isBetaTest)
+                    )
+                }
             } else {
                 Box(
                     modifier = Modifier.fillMaxSize(),

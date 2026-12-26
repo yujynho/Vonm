@@ -822,6 +822,9 @@ internal object InstagramWebParser {
             .ifBlank { obj.optString("display_uri") }
             .ifBlank { obj.optString("display_url") }
             .ifBlank { obj.optString("thumbnail_src") }
+        val thumbImage = pickThumbnailImageCandidate(candidates)
+            .ifBlank { obj.optString("thumbnail_src") }
+            .ifBlank { bestImage }
         val bestVideo = pickBestVideoVersion(obj.optJSONArray("video_versions"))
             .ifBlank { obj.optString("video_url") }
         val dashXml = obj.takeIf { !it.isNull("video_dash_manifest") }
@@ -837,6 +840,7 @@ internal object InstagramWebParser {
             code = obj.optString("code").ifBlank { obj.optString("shortcode") },
             isVideo = isVideo && (bestVideo.isNotBlank() || dashXml.isNotBlank()),
             imageUrl = bestImage,
+            thumbUrl = thumbImage,
             videoUrl = bestVideo,
             dashManifest = dashXml,
             width = origW,
@@ -885,10 +889,15 @@ internal object InstagramWebParser {
 
     private fun parseGraphMediaNode(node: JSONObject): InstagramMediaItem? {
         val isVideo = node.optBoolean("is_video", false)
+        val candidates = node.optJSONObject("image_versions2")?.optJSONArray("candidates")
         val imageUrl = node.optString("display_url")
             .ifBlank { node.optString("display_uri") }
             .ifBlank { node.optString("thumbnail_src") }
-            .ifBlank { pickBestImageCandidate(node.optJSONObject("image_versions2")?.optJSONArray("candidates")).first }
+            .ifBlank { pickBestImageCandidate(candidates).first }
+        val thumbUrl = node.optString("thumbnail_src")
+            .ifBlank { pickThumbnailImageCandidate(candidates) }
+            .ifBlank { pickThumbnailFromResources(node.optJSONArray("thumbnail_resources")) }
+            .ifBlank { imageUrl }
         val videoUrl = node.optString("video_url").ifBlank {
             pickBestVideoVersion(node.optJSONArray("video_versions"))
         }
@@ -906,6 +915,7 @@ internal object InstagramWebParser {
             code = node.optString("shortcode"),
             isVideo = isVideo && (videoUrl.isNotBlank() || dashXml.isNotBlank()),
             imageUrl = imageUrl,
+            thumbUrl = thumbUrl,
             videoUrl = videoUrl,
             dashManifest = dashXml,
             width = w,
@@ -995,6 +1005,68 @@ internal object InstagramWebParser {
             }
         }
         return Triple(bestUrl, bestW, bestH)
+    }
+
+    private fun pickThumbnailImageCandidate(
+        candidates: JSONArray?,
+        targetMinWidth: Int = 360,
+        targetIdealWidth: Int = 480
+    ): String {
+        if (candidates == null || candidates.length() == 0) return ""
+        var bestGeUrl = ""
+        var bestGeWidth = Int.MAX_VALUE
+        var fallbackUrl = ""
+        var fallbackWidth = -1
+        for (i in 0 until candidates.length()) {
+            val c = candidates.optJSONObject(i) ?: continue
+            val url = c.optString("url").trim()
+            if (url.isBlank()) continue
+            val w = c.optInt("width", 0).coerceAtLeast(0)
+            if (w >= targetMinWidth) {
+                val dist = kotlin.math.abs(w - targetIdealWidth)
+                val bestDist = if (bestGeWidth == Int.MAX_VALUE) Int.MAX_VALUE else kotlin.math.abs(bestGeWidth - targetIdealWidth)
+                if (dist < bestDist || (dist == bestDist && w < bestGeWidth)) {
+                    bestGeWidth = w
+                    bestGeUrl = url
+                }
+            }
+            if (w > fallbackWidth) {
+                fallbackWidth = w
+                fallbackUrl = url
+            }
+        }
+        return bestGeUrl.ifBlank { fallbackUrl }
+    }
+
+    private fun pickThumbnailFromResources(
+        resources: JSONArray?,
+        targetMinWidth: Int = 360,
+        targetIdealWidth: Int = 480
+    ): String {
+        if (resources == null || resources.length() == 0) return ""
+        var bestGeUrl = ""
+        var bestGeWidth = Int.MAX_VALUE
+        var fallbackUrl = ""
+        var fallbackWidth = -1
+        for (i in 0 until resources.length()) {
+            val r = resources.optJSONObject(i) ?: continue
+            val url = r.optString("src").trim()
+            if (url.isBlank()) continue
+            val w = r.optInt("config_width", 0).coerceAtLeast(0)
+            if (w >= targetMinWidth) {
+                val dist = kotlin.math.abs(w - targetIdealWidth)
+                val bestDist = if (bestGeWidth == Int.MAX_VALUE) Int.MAX_VALUE else kotlin.math.abs(bestGeWidth - targetIdealWidth)
+                if (dist < bestDist || (dist == bestDist && w < bestGeWidth)) {
+                    bestGeWidth = w
+                    bestGeUrl = url
+                }
+            }
+            if (w > fallbackWidth) {
+                fallbackWidth = w
+                fallbackUrl = url
+            }
+        }
+        return bestGeUrl.ifBlank { fallbackUrl }
     }
 
     private fun pickBestVideoVersion(versions: JSONArray?): String {

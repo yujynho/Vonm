@@ -67,6 +67,15 @@ fun Miniplayer(
     // Lazily create ExoPlayer ONLY when this page is actively focused in the pager (Single-Active-Owner)
     var exoPlayer by remember(videoUrl) { mutableStateOf<ExoPlayer?>(null) }
 
+    val overlayToken = remember { Any() }
+    val shouldHideNavBar = isActiveInPager && errorMessage == null
+    DisposableEffect(overlayToken, shouldHideNavBar) {
+        com.example.ui.player.VideoPlaybackOverlayTracker.setMiniplayerActive(overlayToken, shouldHideNavBar)
+        onDispose {
+            com.example.ui.player.VideoPlaybackOverlayTracker.setMiniplayerActive(overlayToken, false)
+        }
+    }
+
     DisposableEffect(videoUrl, isActiveInPager) {
         if (!isActiveInPager) {
             isPlaying = false

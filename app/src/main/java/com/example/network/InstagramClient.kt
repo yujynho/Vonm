@@ -26,8 +26,9 @@ object InstagramClient {
     private const val MIN_REQUEST_INTERVAL_MS = 450L
     const val CACHE_TTL_MS = 60L * 60L * 1000L
     private const val BOOTSTRAP_CACHE_TTL_MS = 15_000L
-    private const val DOC_IDS_CACHE_TTL_MS = CACHE_TTL_MS
-    private const val MAX_BUNDLE_SCAN_COUNT = 10
+    private const val DOC_IDS_CACHE_TTL_MS = 24L * 60L * 60L * 1000L
+    private const val DOC_IDS_PREFS_NAME = "ig_doc_ids_cache_v1"
+    private const val MAX_BUNDLE_SCAN_COUNT = 4
 
     private val requestMutex = Mutex()
     private val highPriorityMutex = Mutex()
@@ -75,16 +76,20 @@ object InstagramClient {
 
     fun purgeCacheIfExpired(nowMs: Long = System.currentTimeMillis()): Boolean {
         if (!isCacheExpired(nowMs)) return false
-        clearCache()
+        clearCache(clearDocIds = false)
         return true
     }
 
-    fun clearCache() {
+    fun clearCache(clearDocIds: Boolean = true) {
         cachedBootstrapUserId = ""
         cachedBootstrap = null
-        cachedDocIds = InstagramDiscoveredDocIds()
-        cachedDocIdsAtMs = 0L
-        cachedDocIdsUserId = ""
+        if (clearDocIds) {
+            cachedDocIds = InstagramDiscoveredDocIds()
+            cachedDocIdsAtMs = 0L
+            cachedDocIdsUserId = ""
+            docIdsLoadedFromDisk = false
+            clearPersistedDocIds()
+        }
         cachedBridgeStories = null
         cachedBridgeStoriesUserId = ""
         cachedBridgeStoriesAtMs = 0L
@@ -139,7 +144,62 @@ object InstagramClient {
         return parseBridgeJsonResult(res)
     }
 
+    @Volatile
+    private var docIdsLoadedFromDisk = false
+
+    private fun hydrateDocIdsFromDiskIfNeeded() {
+        if (docIdsLoadedFromDisk) return
+        val ctx = InstagramSessionStore.getAppContext() ?: return
+        docIdsLoadedFromDisk = true
+        runCatching {
+            val prefs = ctx.getSharedPreferences(DOC_IDS_PREFS_NAME, android.content.Context.MODE_PRIVATE)
+            val savedAt = prefs.getLong("saved_at_ms", 0L)
+            if (savedAt <= 0L || System.currentTimeMillis() - savedAt > DOC_IDS_CACHE_TTL_MS) return
+            val userId = prefs.getString("user_id", "").orEmpty()
+            if (userId.isBlank()) return
+            val hydrated = InstagramDiscoveredDocIds(
+                feedTimeline = prefs.getString("feed_timeline", "").orEmpty(),
+                feedPagination = prefs.getString("feed_pagination", "").orEmpty(),
+                storiesTray = prefs.getString("stories_tray", "").orEmpty(),
+                storiesMedia = prefs.getString("stories_media", "").orEmpty(),
+                profilePage = prefs.getString("profile_page", "").orEmpty(),
+                profilePosts = prefs.getString("profile_posts", "").orEmpty()
+            )
+            cachedDocIdsUserId = userId
+            cachedDocIds = hydrated
+            cachedDocIdsAtMs = savedAt
+        }
+    }
+
+    private fun persistDocIds(dsUserId: String, docIds: InstagramDiscoveredDocIds, savedAtMs: Long) {
+        val ctx = InstagramSessionStore.getAppContext() ?: return
+        runCatching {
+            ctx.getSharedPreferences(DOC_IDS_PREFS_NAME, android.content.Context.MODE_PRIVATE)
+                .edit()
+                .putString("user_id", dsUserId)
+                .putLong("saved_at_ms", savedAtMs)
+                .putString("feed_timeline", docIds.feedTimeline)
+                .putString("feed_pagination", docIds.feedPagination)
+                .putString("stories_tray", docIds.storiesTray)
+                .putString("stories_media", docIds.storiesMedia)
+                .putString("profile_page", docIds.profilePage)
+                .putString("profile_posts", docIds.profilePosts)
+                .apply()
+        }
+    }
+
+    private fun clearPersistedDocIds() {
+        val ctx = InstagramSessionStore.getAppContext() ?: return
+        runCatching {
+            ctx.getSharedPreferences(DOC_IDS_PREFS_NAME, android.content.Context.MODE_PRIVATE)
+                .edit()
+                .clear()
+                .apply()
+        }
+    }
+
     private fun getCachedDocIds(dsUserId: String): InstagramDiscoveredDocIds {
+        hydrateDocIdsFromDiskIfNeeded()
         if (cachedDocIdsUserId != dsUserId ||
             System.currentTimeMillis() - cachedDocIdsAtMs > DOC_IDS_CACHE_TTL_MS
         ) {
@@ -151,9 +211,14 @@ object InstagramClient {
     private fun mergeCachedDocIds(dsUserId: String, discovered: InstagramDiscoveredDocIds): InstagramDiscoveredDocIds {
         val base = getCachedDocIds(dsUserId)
         val merged = discovered.mergeWith(base)
+        val nowMs = System.currentTimeMillis()
+        val changed = merged != base || cachedDocIdsUserId != dsUserId
         cachedDocIdsUserId = dsUserId
         cachedDocIds = merged
-        cachedDocIdsAtMs = System.currentTimeMillis()
+        cachedDocIdsAtMs = nowMs
+        if (changed && dsUserId.isNotBlank()) {
+            persistDocIds(dsUserId, merged, nowMs)
+        }
         return merged
     }
 
@@ -161,12 +226,16 @@ object InstagramClient {
         val lower = message.lowercase(Locale.US)
         if (lower.contains("persisted") || lower.contains("doc_id") || lower.contains("query") || lower.contains("invalid")) {
             val cur = getCachedDocIds(dsUserId)
-            cachedDocIds = cur.copy(
+            val updated = cur.copy(
                 feedTimeline = if (isFeed) "" else cur.feedTimeline,
                 feedPagination = if (isFeed) "" else cur.feedPagination,
                 profilePosts = if (isProfilePosts) "" else cur.profilePosts,
                 profilePage = if (isProfilePage) "" else cur.profilePage
             )
+            val nowMs = System.currentTimeMillis()
+            cachedDocIds = updated
+            cachedDocIdsAtMs = nowMs
+            persistDocIds(dsUserId, updated, nowMs)
         }
     }
 

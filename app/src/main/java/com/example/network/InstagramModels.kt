@@ -73,11 +73,15 @@ data class InstagramMediaItem(
     val code: String = "",
     val isVideo: Boolean = false,
     val imageUrl: String = "",
+    val thumbUrl: String = "",
     val videoUrl: String = "",
     val dashManifest: String = "",
     val width: Int = 1,
     val height: Int = 1
 ) {
+    val effectiveThumbUrl: String
+        get() = thumbUrl.ifBlank { imageUrl }
+
     val aspectRatio: Float
         get() = if (width > 0 && height > 0) {
             (width.toFloat() / height.toFloat()).coerceIn(0.42f, 2.2f)
@@ -116,6 +120,9 @@ data class InstagramPost(
 
     val coverUrl: String
         get() = mediaItems.firstOrNull()?.imageUrl.orEmpty()
+
+    val thumbUrl: String
+        get() = mediaItems.firstOrNull()?.effectiveThumbUrl.orEmpty()
 }
 
 data class InstagramStoryItem(

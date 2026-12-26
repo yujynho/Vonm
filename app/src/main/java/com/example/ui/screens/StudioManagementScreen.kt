@@ -409,10 +409,10 @@ internal fun StudiosSortBottomSheet(
     val sortSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val settingsColors = rememberSettingsColors()
     val studioSortOptions = listOf(
-        Triple(ManagementSortOption.NAME_AZ, "A - Z", "Alphabetical ascending"),
-        Triple(ManagementSortOption.NAME_ZA, "Z - A", "Alphabetical descending"),
-        Triple(ManagementSortOption.NEWEST, "Newest", "Most recently added first"),
-        Triple(ManagementSortOption.OLDEST, "Oldest", "Earliest added first")
+        ManagementSortOption.NAME_AZ to "A - Z",
+        ManagementSortOption.NAME_ZA to "Z - A",
+        ManagementSortOption.NEWEST to "Newest",
+        ManagementSortOption.OLDEST to "Oldest"
     )
     SettingsModalBottomSheet(
         title = "Sort Studios",
@@ -455,14 +455,13 @@ internal fun StudiosSortBottomSheet(
                 .verticalScroll(rememberScrollState())
         ) {
             GroupedCard(colors = settingsColors) {
-                studioSortOptions.forEachIndexed { index, (option, label, subtitle) ->
+                studioSortOptions.forEachIndexed { index, (option, label) ->
                     if (index > 0) {
                         SettingsDivider(colors = settingsColors)
                     }
                     val isSelected = sortOption == option
                     SettingsBottomSheetOptionRow(
                         title = label,
-                        subtitle = subtitle,
                         selected = isSelected,
                         colors = settingsColors,
                         modifier = Modifier.testTag("studios_management_sort_${option.name.lowercase()}"),

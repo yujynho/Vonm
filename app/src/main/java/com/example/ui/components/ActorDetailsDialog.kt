@@ -50,6 +50,12 @@ import com.example.ui.theme.icons.appIcon
 import com.example.ui.theme.privacyImageBlur
 import java.util.Locale
 
+private enum class ActorDetailsSheetMode {
+    DETAILS,
+    ADJUST_PHOTO,
+    CONFIRM_DELETE
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ActorDetailsDialog(
@@ -58,7 +64,7 @@ fun ActorDetailsDialog(
     secondaryApiKey: String = "",
     extraCandidateImages: List<String> = emptyList(),
     existingNames: List<String> = emptyList(),
-    showDeleteOption: Boolean = true,
+    showDeleteOption: Boolean = false,
     initialAdjustMode: Boolean = false,
     initialSelectedImageUrl: String? = null,
     adjustOnlyMode: Boolean = false,
@@ -67,10 +73,16 @@ fun ActorDetailsDialog(
     onDeleteCascade: (String) -> Unit
 ) {
     val context = LocalContext.current
-    var isAdjustMode by remember(actor.id, initialAdjustMode, initialSelectedImageUrl) {
-        mutableStateOf(initialAdjustMode || adjustOnlyMode)
+    var sheetMode by remember(actor.id, initialAdjustMode, initialSelectedImageUrl, adjustOnlyMode) {
+        mutableStateOf(
+            if (initialAdjustMode || adjustOnlyMode) ActorDetailsSheetMode.ADJUST_PHOTO
+            else ActorDetailsSheetMode.DETAILS
+        )
     }
-    var confirmDeleteActor by remember { mutableStateOf(false) }
+    val isAdjustMode = sheetMode == ActorDetailsSheetMode.ADJUST_PHOTO
+    val canDeleteManualActor = showDeleteOption &&
+        actor.stashDbId.isNullOrBlank() &&
+        !adjustOnlyMode
 
     val cleanPresetImageUrl = initialSelectedImageUrl?.trim().orEmpty()
     val hasPresetImage = cleanPresetImageUrl.isNotEmpty()
@@ -167,7 +179,7 @@ fun ActorDetailsDialog(
             posY = com.example.data.util.ActorPhotoFraming.DEFAULT_POS_Y
             zoom = com.example.data.util.ActorPhotoFraming.DEFAULT_ZOOM
             pendingPastedImageUrl = null
-            isAdjustMode = true
+            sheetMode = ActorDetailsSheetMode.ADJUST_PHOTO
         } else {
             pendingPastedImageUrl = null
         }
@@ -211,19 +223,30 @@ fun ActorDetailsDialog(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     SettingsModalBottomSheet(
-        title = if (isAdjustMode) "Adjust Photo" else "Actor Details",
+        title = when (sheetMode) {
+            ActorDetailsSheetMode.ADJUST_PHOTO -> "Adjust Photo"
+            ActorDetailsSheetMode.CONFIRM_DELETE -> "Delete Actor"
+            ActorDetailsSheetMode.DETAILS -> "Actor Details"
+        },
         onDismissRequest = {
-            if (isAdjustMode && !adjustOnlyMode) isAdjustMode = false else onDismiss()
+            when {
+                sheetMode == ActorDetailsSheetMode.CONFIRM_DELETE -> sheetMode = ActorDetailsSheetMode.DETAILS
+                sheetMode == ActorDetailsSheetMode.ADJUST_PHOTO && !adjustOnlyMode -> sheetMode = ActorDetailsSheetMode.DETAILS
+                else -> onDismiss()
+            }
         },
         sheetState = sheetState,
         colors = settingsColors,
         showHeader = false
     ) {
-        androidx.activity.compose.BackHandler(enabled = isAdjustMode && !adjustOnlyMode) {
-            isAdjustMode = false
+        androidx.activity.compose.BackHandler(
+            enabled = sheetMode == ActorDetailsSheetMode.CONFIRM_DELETE ||
+                (sheetMode == ActorDetailsSheetMode.ADJUST_PHOTO && !adjustOnlyMode)
+        ) {
+            sheetMode = ActorDetailsSheetMode.DETAILS
         }
         AnimatedContent(
-            targetState = isAdjustMode,
+            targetState = sheetMode,
             transitionSpec = {
                 (AppMotion.DefaultFadeIn togetherWith AppMotion.DefaultFadeOut).using(
                     SizeTransform(
@@ -233,8 +256,9 @@ fun ActorDetailsDialog(
                 )
             },
             label = "actor_details_sheet_mode"
-        ) { adjustMode ->
-            if (!adjustMode) {
+        ) { currentMode ->
+            when (currentMode) {
+                ActorDetailsSheetMode.DETAILS -> {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -260,7 +284,7 @@ fun ActorDetailsDialog(
                                             onClick = {
                                                 preAdjustImageUrl = editedImageUrl.ifBlank { actor.imageUrl.trim() }
                                                 selectedImageUrl = preAdjustImageUrl
-                                                isAdjustMode = true
+                                                sheetMode = ActorDetailsSheetMode.ADJUST_PHOTO
                                             }
                                         )
                                         .testTag("adjust_actor_photo_button")
@@ -418,53 +442,16 @@ fun ActorDetailsDialog(
                         )
                     }
 
-                    if (showDeleteOption) {
+                    if (canDeleteManualActor) {
                         GroupedCard(colors = settingsColors) {
                             SettingsBottomSheetOptionRow(
-                                title = "Delete Actor Scene",
-                                subtitle = if (confirmDeleteActor) {
-                                    "Tap Confirm Delete below to remove '${actor.name}' and linked scenes"
-                                } else {
-                                    "Remove actor and scenes referencing solely this actor"
-                                },
+                                title = "Delete Actor",
                                 iconRole = AppIconRole.DELETE,
                                 danger = true,
-                                onClick = { confirmDeleteActor = !confirmDeleteActor },
+                                onClick = { sheetMode = ActorDetailsSheetMode.CONFIRM_DELETE },
                                 colors = settingsColors,
                                 modifier = Modifier.testTag("delete_actor_cascade_button")
                             )
-
-                            SettingsExpandableVisibility(
-                                visible = confirmDeleteActor,
-                                label = "actor_delete_confirm_expand"
-                            ) {
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                                ) {
-                                    SettingsDivider(colors = settingsColors)
-                                    Text(
-                                        text = "Delete '${actor.name}' and all scenes referencing solely this actor? Scenes with multiple actors will be preserved.",
-                                        fontSize = 13.sp,
-                                        lineHeight = 18.sp,
-                                        color = settingsColors.danger,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                    SettingsBottomSheetActionRow(
-                                        secondaryLabel = "Cancel",
-                                        onSecondaryClick = { confirmDeleteActor = false },
-                                        primaryLabel = "Confirm Delete",
-                                        onPrimaryClick = {
-                                            confirmDeleteActor = false
-                                            onDeleteCascade(actor.id)
-                                        },
-                                        isPrimaryDanger = true,
-                                        colors = settingsColors
-                                    )
-                                }
-                            }
                         }
                     }
 
@@ -515,7 +502,93 @@ fun ActorDetailsDialog(
                         colors = settingsColors
                     )
                 }
-            } else {
+                }
+                ActorDetailsSheetMode.CONFIRM_DELETE -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        SettingsBottomSheetHeader(
+                            title = "Delete Actor",
+                            subtitle = actor.name,
+                            leadingAction = {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(CircleShape)
+                                        .background(settingsColors.buttonContainer)
+                                        .clickable(
+                                            role = Role.Button,
+                                            onClick = { sheetMode = ActorDetailsSheetMode.DETAILS }
+                                        )
+                                        .testTag("delete_actor_back_button")
+                                ) {
+                                    Icon(
+                                        imageVector = appIcon(AppIconRole.BACK),
+                                        contentDescription = "Back",
+                                        tint = settingsColors.textPrimary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            },
+                            trailingAction = {
+                                SettingsBottomSheetCloseButton(
+                                    onClick = onDismiss,
+                                    colors = settingsColors
+                                )
+                            },
+                            showCloseButton = false,
+                            colors = settingsColors
+                        )
+
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(56.dp)
+                                .clip(CircleShape)
+                                .background(settingsColors.danger.copy(alpha = 0.14f))
+                        ) {
+                            Icon(
+                                imageVector = appIcon(AppIconRole.DELETE),
+                                contentDescription = null,
+                                tint = settingsColors.danger,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+
+                        GroupedCard(
+                            colors = settingsColors,
+                            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp)
+                        ) {
+                            Text(
+                                text = "Delete '${actor.name}' and all scenes referencing solely this actor? Scenes with multiple actors will be preserved.",
+                                fontSize = 13.5.sp,
+                                lineHeight = 20.sp,
+                                color = settingsColors.danger,
+                                fontWeight = FontWeight.Medium,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+
+                        SettingsBottomSheetActionRow(
+                            secondaryLabel = "Cancel",
+                            onSecondaryClick = { sheetMode = ActorDetailsSheetMode.DETAILS },
+                            primaryLabel = "Confirm Delete",
+                            onPrimaryClick = {
+                                onDeleteCascade(actor.id)
+                            },
+                            isPrimaryDanger = true,
+                            primaryTestTag = "confirm_delete_actor_button",
+                            colors = settingsColors
+                        )
+                    }
+                }
+                ActorDetailsSheetMode.ADJUST_PHOTO -> {
                 val isModified = posX != com.example.data.util.ActorPhotoFraming.DEFAULT_POS_X ||
                     posY != com.example.data.util.ActorPhotoFraming.DEFAULT_POS_Y ||
                     zoom != com.example.data.util.ActorPhotoFraming.DEFAULT_ZOOM ||
@@ -540,7 +613,7 @@ fun ActorDetailsDialog(
                                     .clickable(
                                         role = Role.Button,
                                         onClick = {
-                                            if (adjustOnlyMode) onDismiss() else isAdjustMode = false
+                                            if (adjustOnlyMode) onDismiss() else sheetMode = ActorDetailsSheetMode.DETAILS
                                         }
                                     )
                                     .testTag("adjust_photo_back_button")
@@ -594,9 +667,9 @@ fun ActorDetailsDialog(
                     )
 
                     val currentPreviewUrl = selectedImageUrl.ifBlank { actor.imageUrl }.trim()
-                    DisposableEffect(adjustMode) {
+                    DisposableEffect(currentMode) {
                         onDispose {
-                            if (adjustMode) {
+                            if (currentMode == ActorDetailsSheetMode.ADJUST_PHOTO) {
                                 val urlsToEvict = (fetchedImages + listOf(actor.imageUrl, editedImageUrl, selectedImageUrl))
                                     .map { it.trim() }
                                     .filter { it.isNotEmpty() }
@@ -932,7 +1005,7 @@ fun ActorDetailsDialog(
 
                     SettingsBottomSheetActionRow(
                         secondaryLabel = if (adjustOnlyMode) "Cancel" else "Back",
-                        onSecondaryClick = { if (adjustOnlyMode) onDismiss() else isAdjustMode = false },
+                        onSecondaryClick = { if (adjustOnlyMode) onDismiss() else sheetMode = ActorDetailsSheetMode.DETAILS },
                         primaryLabel = "Save",
                         onPrimaryClick = {
                             val cleanSavedUrl = selectedImageUrl.trim().ifBlank { actor.imageUrl.trim() }
@@ -958,6 +1031,7 @@ fun ActorDetailsDialog(
                         primaryTestTag = "actor_adjust_save_button",
                         colors = settingsColors
                     )
+                }
                 }
             }
         }

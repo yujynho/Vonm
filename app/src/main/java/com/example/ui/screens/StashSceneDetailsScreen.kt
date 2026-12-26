@@ -737,15 +737,8 @@ fun StashSceneDetailsScreen(
     }
 
     val pornhubHdCoverState = LocalPornhubHdCoverState.current
-    val resolvedDominantCoverUrl = remember(
-        isPornhubScene,
-        pornhubHdCoverState.hdCoversByViewKey,
-        currentScene.id,
-        currentScene.coverUrl,
-        currentScene.studioUrl,
-        currentScene.sceneUrls
-    ) {
-        val hdOverride = if (isPornhubScene) pornhubHdCoverState.resolveHdCover(currentScene) else null
+    val hdOverride = pornhubHdCoverState.rememberHdCover(currentScene, enabled = isPornhubScene)
+    val resolvedDominantCoverUrl = remember(hdOverride, currentScene.coverUrl) {
         hdOverride?.takeIf { it.isNotBlank() }
             ?: currentScene.coverUrl?.trim().orEmpty()
     }
