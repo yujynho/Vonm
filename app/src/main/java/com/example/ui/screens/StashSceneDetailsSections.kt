@@ -1,0 +1,2688 @@
+package com.example.ui.screens
+
+import android.widget.Toast
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.animateIntAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.ripple
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.BiasAlignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.example.R
+import com.example.data.local.entity.StudioEntity
+import com.example.data.local.entity.StudioLogoConfig
+import com.example.data.local.entity.normalizeStudioConfigKey
+import com.example.data.local.entity.parseStudioLogoConfigs
+import com.example.data.util.ActorLookupIndex
+import com.example.data.util.ActorPhotoFraming
+import com.example.network.StashPerformer
+import com.example.network.StashScene
+import com.example.network.ViperPhotosetItem
+import com.example.ui.MainViewModel
+import com.example.ui.ScreenState
+import com.example.ui.components.AppMotion
+import com.example.ui.components.GroupedCard
+import com.example.ui.components.PhotosetEditorialCard
+import com.example.ui.components.PhotosetMoreGalleryCard
+import com.example.ui.components.SceneCoverTrailerOverlay
+import com.example.ui.components.StudioLogoBackgroundDialog
+import com.example.ui.components.adaptiveSkeleton
+import com.example.ui.components.applyActorZoomAndPan
+import com.example.ui.components.isAppLightTheme
+import com.example.ui.components.rememberResolvedStudioCircleBackground
+import com.example.ui.components.rememberSettingsColors
+import com.example.ui.theme.LocalAccentColor
+import com.example.ui.theme.LocalBetaTestPrivacy
+import com.example.ui.theme.LocalVaultPalette
+import com.example.ui.theme.icons.AppIconRole
+import com.example.ui.theme.icons.appIcon
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.luminance
+import com.example.ui.components.SceneStageCardTokens
+import com.example.ui.theme.privacyImageBlur
+import kotlinx.coroutines.launch
+import java.util.Locale
+
+/**
+ * Isolated Hero Cover + Trailer + Inline Player + Resolution Overlay section.
+ * Collecting playback and video-resolution flows here ensures status ticks and playback transitions
+ * do not recompose the rest of Scene Details.
+ */
+@Composable
+internal fun SceneDetailsHeroSection(
+    viewModel: MainViewModel,
+    currentScene: StashScene,
+    isPornhubScene: Boolean,
+    isXhamsterScene: Boolean,
+    isCatalogueNativeAvatarScene: Boolean,
+    logoOnDetails: Boolean,
+    javstashApiKey: String,
+    enableVideoPlayerGestures: Boolean,
+    lockInlinePlayerPortrait: Boolean,
+    sharedResolvedPrimaryLogoUrl: String?,
+    onPrimaryLogoResolved: (String?) -> Unit,
+    useStageCardsStyle: Boolean = false,
+    stageIsLight: Boolean = false,
+    keepStageCardWhilePlaying: Boolean = false,
+    dominantPlayButtonColor: Color? = null,
+    onDominantPlayButtonColor: Color? = null,
+    hidePlayButton: Boolean = false
+) {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val palette = LocalVaultPalette.current
+    val accent = LocalAccentColor.current
+    val isBetaTest = LocalBetaTestPrivacy.current
+    val transitionSettledState = com.example.ui.components.LocalScreenTransitionSettledState.current
+
+    val activeVideo by viewModel.activeVideo.collectAsStateWithLifecycle()
+    val activeInlineVideo by viewModel.activeInlineVideo.collectAsStateWithLifecycle()
+    val resolvingCardId by viewModel.resolvingCardId.collectAsStateWithLifecycle()
+    val resolvingStatus by viewModel.resolvingVideoStatus.collectAsStateWithLifecycle()
+    val videoResolutionError by viewModel.videoResolutionError.collectAsStateWithLifecycle()
+
+    val detailsCardId = remember(currentScene.id) { "stash_scene_details_${currentScene.id}" }
+    val inlinePlayback = if (activeInlineVideo?.cardId == detailsCardId) activeInlineVideo else null
+    val isResolvingThisCard = resolvingCardId == detailsCardId
+    val isThisHeroOccupied = inlinePlayback != null || isResolvingThisCard
+    val isGlobalPlaybackActive = isThisHeroOccupied ||
+        activeVideo != null ||
+        activeInlineVideo != null
+
+    var isTrailerActivated by remember(currentScene.id) { mutableStateOf(false) }
+    var isTrailerShowing by remember(currentScene.id) { mutableStateOf(false) }
+
+    LaunchedEffect(isGlobalPlaybackActive) {
+        if (isGlobalPlaybackActive) {
+            isTrailerActivated = false
+            isTrailerShowing = false
+        }
+    }
+
+    val targetHeroAspectRatio = if (currentScene.isJavStash && !isThisHeroOccupied && !isTrailerShowing) {
+        com.example.network.StashDbApiService.JAVSTASH_COVER_ASPECT_RATIO
+    } else {
+        16f / 9f
+    }
+    val heroAspectRatio by animateFloatAsState(
+        targetValue = targetHeroAspectRatio,
+        animationSpec = AppMotion.DefaultFloatSpec,
+        label = "scene_details_hero_aspect_ratio"
+    )
+
+    val applyHeroStageFrame = useStageCardsStyle && (keepStageCardWhilePlaying || !isThisHeroOccupied)
+    val heroHorizontalInset by animateDpAsState(
+        targetValue = if (applyHeroStageFrame) 16.dp else 0.dp,
+        animationSpec = AppMotion.DefaultDpSpec,
+        label = "scene_details_hero_inset_h"
+    )
+    val heroTopInset by animateDpAsState(
+        targetValue = if (applyHeroStageFrame) 8.dp else 0.dp,
+        animationSpec = AppMotion.DefaultDpSpec,
+        label = "scene_details_hero_inset_top"
+    )
+    val heroCornerRadius by animateDpAsState(
+        targetValue = if (applyHeroStageFrame) SceneStageCardTokens.CornerRadius else 0.dp,
+        animationSpec = AppMotion.DefaultDpSpec,
+        label = "scene_details_hero_corner"
+    )
+    val heroShape = RoundedCornerShape(heroCornerRadius)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = heroHorizontalInset, end = heroHorizontalInset, top = heroTopInset)
+            .aspectRatio(heroAspectRatio)
+            .clip(heroShape)
+            .clipToBounds()
+            .background(if (applyHeroStageFrame) Color.Black.copy(alpha = 0.30f) else palette.cardBg)
+            .then(
+                if (applyHeroStageFrame) {
+                    Modifier.border(
+                        width = SceneStageCardTokens.BorderWidth,
+                        color = SceneStageCardTokens.borderColor(stageIsLight),
+                        shape = heroShape
+                    )
+                } else {
+                    Modifier
+                }
+            )
+            .pointerInput(currentScene.id, isThisHeroOccupied, isGlobalPlaybackActive, isTrailerActivated) {
+                if (isThisHeroOccupied || isTrailerActivated) return@pointerInput
+                val tapSlopPx = viewConfiguration.touchSlop
+                val horizontalTriggerPx = 10.dp.toPx().coerceAtLeast(tapSlopPx * 0.75f)
+                val verticalTriggerPx = 12.dp.toPx().coerceAtLeast(tapSlopPx * 0.85f)
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    var totalDragX = 0f
+                    var totalDragY = 0f
+                    var isHorizontalGesture = false
+                    var isVerticalGesture = false
+
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+
+                        if (!change.pressed) {
+                            if (
+                                hidePlayButton &&
+                                !isHorizontalGesture &&
+                                !isVerticalGesture &&
+                                kotlin.math.abs(totalDragX) < tapSlopPx &&
+                                kotlin.math.abs(totalDragY) < tapSlopPx
+                            ) {
+                                isTrailerActivated = false
+                                isTrailerShowing = false
+                                viewModel.playHomeCatalogScene(currentScene, cardId = detailsCardId)
+                            }
+                            break
+                        }
+
+                        val deltaX = change.position.x - change.previousPosition.x
+                        val deltaY = change.position.y - change.previousPosition.y
+                        totalDragX += deltaX
+                        totalDragY += deltaY
+
+                        if (!isHorizontalGesture && !isVerticalGesture) {
+                            val absX = kotlin.math.abs(totalDragX)
+                            val absY = kotlin.math.abs(totalDragY)
+                            if (!isGlobalPlaybackActive && absX > horizontalTriggerPx && absX > absY * 1.15f) {
+                                isHorizontalGesture = true
+                                change.consume()
+                                if (!isTrailerActivated) {
+                                    isTrailerActivated = true
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                            } else if (absY > verticalTriggerPx && absY > absX) {
+                                isVerticalGesture = true
+                            }
+                        } else if (isHorizontalGesture) {
+                            change.consume()
+                            if (!isGlobalPlaybackActive && !isTrailerActivated && kotlin.math.abs(totalDragX) > horizontalTriggerPx) {
+                                isTrailerActivated = true
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                        }
+                    }
+                }
+            }
+            .testTag("scene_details_cover_box")
+    ) {
+        SceneCoverTrailerOverlay(
+            scene = currentScene,
+            isActivated = isTrailerActivated && !isGlobalPlaybackActive,
+            isMainVideoActive = isGlobalPlaybackActive,
+            onActivateTrailer = {
+                if (!isGlobalPlaybackActive) {
+                    isTrailerActivated = true
+                }
+            },
+            onDeactivateTrailer = {
+                isTrailerActivated = false
+                isTrailerShowing = false
+            },
+            onTrailerShowingChanged = { showing ->
+                isTrailerShowing = showing && !isGlobalPlaybackActive
+            }
+        )
+
+        if (!isThisHeroOccupied) {
+            val pornhubHdCoverState = LocalPornhubHdCoverState.current
+            val hdHeroOverride = remember(
+                isPornhubScene,
+                pornhubHdCoverState.hdCoversByViewKey,
+                currentScene.id,
+                currentScene.studioUrl,
+                currentScene.sceneUrls
+            ) {
+                if (isPornhubScene) pornhubHdCoverState.resolveHdCover(currentScene) else null
+            }
+            val scenePrimaryHeroUrl = currentScene.coverUrl?.trim().orEmpty()
+            val primaryHeroUrl = hdHeroOverride?.takeIf { it.isNotBlank() } ?: scenePrimaryHeroUrl
+            val fallbackHeroUrl = remember(primaryHeroUrl, scenePrimaryHeroUrl, currentScene.fallbackCoverUrl) {
+                listOfNotNull(
+                    scenePrimaryHeroUrl.takeIf { it.isNotEmpty() && it != primaryHeroUrl },
+                    currentScene.fallbackCoverUrl?.trim()?.takeIf { it.isNotEmpty() && it != primaryHeroUrl }
+                ).firstOrNull().orEmpty()
+            }
+            var useHeroFallback by remember(currentScene.id, primaryHeroUrl, fallbackHeroUrl) {
+                mutableStateOf(false)
+            }
+            val coverUrl = if (useHeroFallback && fallbackHeroUrl.isNotEmpty()) {
+                fallbackHeroUrl
+            } else {
+                primaryHeroUrl.ifEmpty { fallbackHeroUrl }
+            }
+
+            val isHeroCoverReady by com.example.ui.components.rememberDeferredRevealAfterTransition(
+                contentKey = currentScene.id
+            )
+            var hasHeroLoadedOnce by remember(currentScene.id) {
+                mutableStateOf(false)
+            }
+            var lastLoadedCoverUrl by remember(currentScene.id) {
+                mutableStateOf<String?>(null)
+            }
+            var isHeroImageLoaded by remember(currentScene.id, coverUrl) {
+                mutableStateOf(hasHeroLoadedOnce && lastLoadedCoverUrl == coverUrl)
+            }
+            var isHeroImageFailed by remember(currentScene.id, coverUrl) {
+                mutableStateOf(false)
+            }
+
+            var wasHeroCacheHit by remember(currentScene.id, coverUrl) {
+                mutableStateOf(false)
+            }
+            val heroReveal = com.example.ui.components.rememberSceneCoverRevealState(
+                isImageLoaded = isHeroImageLoaded || hasHeroLoadedOnce,
+                isImageError = isHeroImageFailed && !hasHeroLoadedOnce,
+                wasMemoryCacheHit = wasHeroCacheHit || hasHeroLoadedOnce,
+                label = "scene_details_hero_reveal"
+            )
+
+            val showHeroShimmer = !isTrailerShowing && !hasHeroLoadedOnce && (
+                !isHeroCoverReady ||
+                    (coverUrl.isNotEmpty() && !isHeroImageFailed && heroReveal.alpha < 0.99f)
+                )
+
+            if (showHeroShimmer) {
+                SceneDetailsHeroCoverShimmer(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(0f)
+                        .graphicsLayer { alpha = (1f - heroReveal.alpha).coerceIn(0f, 1f) }
+                        .testTag("scene_details_cover_shimmer")
+                )
+            }
+
+            if (isHeroCoverReady && coverUrl.isNotEmpty()) {
+                val previousHeroKey = lastLoadedCoverUrl?.takeIf { it.isNotBlank() && it != coverUrl }
+                val heroCoverRequest = remember(coverUrl, previousHeroKey, context, currentScene.isJavStash) {
+                    ImageRequest.Builder(context)
+                        .data(coverUrl)
+                        .size(1280, if (currentScene.isJavStash) 860 else 720)
+                        .precision(coil.size.Precision.INEXACT)
+                        .allowHardware(true)
+                        .memoryCacheKey("hero_$coverUrl")
+                        .apply {
+                            if (previousHeroKey != null) {
+                                placeholderMemoryCacheKey("hero_$previousHeroKey")
+                            }
+                        }
+                        .diskCacheKey(coverUrl)
+                        .crossfade(false)
+                        .build()
+                }
+                AsyncImage(
+                    model = heroCoverRequest,
+                    contentDescription = currentScene.title,
+                    contentScale = ContentScale.Crop,
+                    onSuccess = { state ->
+                        if (state.result.dataSource == coil.decode.DataSource.MEMORY_CACHE) {
+                            wasHeroCacheHit = true
+                        }
+                        lastLoadedCoverUrl = coverUrl
+                        hasHeroLoadedOnce = true
+                        isHeroImageLoaded = true
+                        isHeroImageFailed = false
+                    },
+                    onError = {
+                        if (!useHeroFallback && fallbackHeroUrl.isNotEmpty() && fallbackHeroUrl != coverUrl) {
+                            useHeroFallback = true
+                        } else {
+                            isHeroImageFailed = true
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .zIndex(0f)
+                        .graphicsLayer {
+                            alpha = heroReveal.alpha
+                            scaleX = heroReveal.scale
+                            scaleY = heroReveal.scale
+                            transformOrigin = androidx.compose.ui.graphics.TransformOrigin.Center
+                        }
+                        .privacyImageBlur(isBetaTest)
+                )
+            }
+
+            val isHeroCoverDisplayed = coverUrl.isEmpty() || isHeroImageLoaded || isHeroImageFailed
+            val heroLogoAlpha by animateFloatAsState(
+                targetValue = if (isHeroCoverDisplayed && !isTrailerShowing) 1f else 0f,
+                animationSpec = AppMotion.DefaultFloatSpec,
+                label = "scene_details_hero_logo_alpha"
+            )
+
+            val landscapeLogoState = LocalLandscapeLogoState.current
+            if (isHeroCoverReady &&
+                !isTrailerShowing &&
+                landscapeLogoState.isEnabledForScene(currentScene.isJavStash) &&
+                logoOnDetails
+            ) {
+                val rawStudioName = remember(
+                    currentScene.studioName,
+                    currentScene.parentStudioName,
+                    currentScene.studioId,
+                    currentScene.id
+                ) {
+                    currentScene.studioName?.trim().orEmpty()
+                        .ifEmpty { currentScene.parentStudioName?.trim().orEmpty() }
+                        .ifEmpty {
+                            if (currentScene.studioId.equals("sexmex", ignoreCase = true) ||
+                                currentScene.id.contains("sexmex", ignoreCase = true)
+                            ) {
+                                "SexMex"
+                            } else {
+                                ""
+                            }
+                        }
+                }
+                val studioKey = remember(rawStudioName) {
+                    normalizeStudioConfigKey(rawStudioName)
+                }
+                val parentKey = remember(currentScene.parentStudioName) {
+                    normalizeStudioConfigKey(currentScene.parentStudioName.orEmpty())
+                }
+                val isParentCustomized = remember(landscapeLogoState.configs, studioKey, parentKey) {
+                    !landscapeLogoState.configs.containsKey(studioKey) &&
+                        parentKey.isNotEmpty() &&
+                        landscapeLogoState.configs.containsKey(parentKey)
+                }
+                val logoConfig = remember(landscapeLogoState.configs, studioKey, parentKey) {
+                    landscapeLogoState.configs[studioKey]
+                        ?: landscapeLogoState.configs[parentKey]
+                        ?: com.example.data.local.entity.defaultStudioLogoConfigFor(studioKey)
+                }
+
+                if (logoConfig.enabled) {
+                    val immediateLogoUrl = remember(
+                        currentScene.studioLogo,
+                        currentScene.studioId,
+                        currentScene.id,
+                        sharedResolvedPrimaryLogoUrl,
+                        isPornhubScene,
+                        isXhamsterScene,
+                        landscapeLogoState.studioLogosByName,
+                        studioKey,
+                        parentKey,
+                        rawStudioName,
+                        isParentCustomized
+                    ) {
+                        val fallbackPlatformLogo = when {
+                            isPornhubScene ||
+                                rawStudioName.equals("PornHub", ignoreCase = true) ||
+                                currentScene.studioId.equals("pornhub", ignoreCase = true) ->
+                                com.example.network.PornhubScraper.PORNHUB_LANDSCAPE_LOGO_URL
+                            isXhamsterScene ||
+                                rawStudioName.equals("xHamster", ignoreCase = true) ||
+                                currentScene.studioId.equals("xhamster", ignoreCase = true) ->
+                                com.example.network.XhamsterCatalogScraper.XHAMSTER_LOGO_URL
+                            rawStudioName.equals("SexMex", ignoreCase = true) ||
+                                currentScene.studioId.equals("sexmex", ignoreCase = true) ||
+                                currentScene.id.contains("sexmex", ignoreCase = true) ->
+                                com.example.network.SexMexScraper.SEXMEX_LOGO_URL
+                            else -> null
+                        }
+                        if (isParentCustomized) {
+                            landscapeLogoState.studioLogosByName[parentKey]
+                                ?: com.example.network.StashDbApiService.getCachedStudioLogo(currentScene.parentStudioName.orEmpty())
+                                ?: currentScene.studioLogo?.trim()?.takeIf { it.isNotEmpty() }
+                                ?: sharedResolvedPrimaryLogoUrl?.trim()?.takeIf { it.isNotEmpty() }
+                                ?: landscapeLogoState.studioLogosByName[studioKey]
+                                ?: com.example.network.StashDbApiService.getCachedStudioLogo(rawStudioName)
+                                ?: fallbackPlatformLogo
+                        } else {
+                            currentScene.studioLogo?.trim()?.takeIf { it.isNotEmpty() }
+                                ?: sharedResolvedPrimaryLogoUrl?.trim()?.takeIf { it.isNotEmpty() }
+                                ?: landscapeLogoState.studioLogosByName[studioKey]
+                                ?: landscapeLogoState.studioLogosByName[parentKey]
+                                ?: com.example.network.StashDbApiService.getCachedStudioLogo(rawStudioName)
+                                ?: fallbackPlatformLogo
+                        }
+                    }
+                    var fetchedStudioLogoUrl by remember(rawStudioName, immediateLogoUrl) {
+                        mutableStateOf<String?>(null)
+                    }
+
+                    val latestSharedLogo by rememberUpdatedState(sharedResolvedPrimaryLogoUrl)
+                    LaunchedEffect(rawStudioName, isCatalogueNativeAvatarScene, immediateLogoUrl, isParentCustomized) {
+                        if (!isCatalogueNativeAvatarScene &&
+                            !rawStudioName.equals("PornHub", ignoreCase = true) &&
+                            !rawStudioName.equals("xHamster", ignoreCase = true) &&
+                            !rawStudioName.equals("SexMex", ignoreCase = true) &&
+                            immediateLogoUrl.isNullOrBlank() &&
+                            (isParentCustomized || latestSharedLogo.isNullOrBlank()) &&
+                            rawStudioName.isNotBlank()
+                        ) {
+                            com.example.ui.components.awaitScreenTransitionSettled(transitionSettledState)
+                            if (!isParentCustomized && !latestSharedLogo.isNullOrBlank()) {
+                                return@LaunchedEffect
+                            }
+                            val parentNameClean = currentScene.parentStudioName?.trim().orEmpty()
+                            val lookupName = if (isParentCustomized && parentNameClean.isNotEmpty()) {
+                                parentNameClean
+                            } else {
+                                rawStudioName
+                            }
+                            val logoApiKey = if (currentScene.isJavStash) {
+                                javstashApiKey.ifBlank { com.example.data.TestDefaults.JAVSTASH_KEY }
+                            } else {
+                                landscapeLogoState.stashDbApiKey
+                            }
+                            val resolved = com.example.network.StashDbApiService.resolveStudioLogoFromStashDb(
+                                studioName = lookupName,
+                                apiKey = logoApiKey,
+                                isJavStash = currentScene.isJavStash
+                            )
+                            fetchedStudioLogoUrl = resolved
+                            if (!isParentCustomized && !resolved.isNullOrBlank()) {
+                                onPrimaryLogoResolved(resolved)
+                            }
+                        }
+                    }
+
+                    val effectiveLogoUrl = immediateLogoUrl ?: fetchedStudioLogoUrl
+                    val fallbackRes = if (effectiveLogoUrl.isNullOrBlank() && rawStudioName.equals("SexMex", ignoreCase = true)) {
+                        R.drawable.ic_sexmex
+                    } else {
+                        null
+                    }
+
+                    LandscapeCardStudioLogoBadge(
+                        studioLogoUrl = effectiveLogoUrl,
+                        fallbackDrawableRes = fallbackRes,
+                        studioName = rawStudioName,
+                        config = logoConfig,
+                        alphaMultiplier = heroLogoAlpha,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .zIndex(1f)
+                            .testTag("scene_details_studio_logo_badge")
+                    )
+                }
+            }
+
+            if (!isTrailerShowing && !hidePlayButton) {
+                val playButtonSize by animateDpAsState(
+                    targetValue = if (applyHeroStageFrame) 48.dp else 56.dp,
+                    animationSpec = AppMotion.DefaultDpSpec,
+                    label = "scene_details_play_size"
+                )
+                val dominantPlayColor = dominantPlayButtonColor
+                val useDominantPlay = dominantPlayColor != null
+                val playButtonBg = when {
+                    dominantPlayColor != null -> dominantPlayColor
+                    applyHeroStageFrame -> accent.copy(alpha = 0.92f)
+                    else -> Color.Black.copy(alpha = 0.55f)
+                }
+                val playIconTint = if (useDominantPlay) {
+                    onDominantPlayButtonColor ?: Color.White
+                } else {
+                    Color.White
+                }
+                Box(
+                    modifier = Modifier
+                        .size(playButtonSize)
+                        .zIndex(2f)
+                        .clip(CircleShape)
+                        .background(playButtonBg)
+                        .border(
+                            width = when {
+                                applyHeroStageFrame -> 1.25.dp
+                                useDominantPlay -> 1.75.dp
+                                else -> 1.5.dp
+                            },
+                            color = Color.White.copy(
+                                alpha = when {
+                                    applyHeroStageFrame -> 0.26f
+                                    useDominantPlay -> 0.34f
+                                    else -> 0.35f
+                                }
+                            ),
+                            shape = CircleShape
+                        )
+                        .align(Alignment.Center)
+                        .clickable(
+                            enabled = !isThisHeroOccupied
+                        ) {
+                            isTrailerActivated = false
+                            isTrailerShowing = false
+                            viewModel.playHomeCatalogScene(currentScene, cardId = detailsCardId)
+                        }
+                        .testTag("scene_details_play_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = appIcon(AppIconRole.PLAY, isActive = applyHeroStageFrame || useDominantPlay),
+                        contentDescription = stringResource(R.string.scene_details_play_scene_cd),
+                        tint = playIconTint,
+                        modifier = Modifier
+                            .size(if (applyHeroStageFrame) 21.dp else 26.dp)
+                            .padding(start = 2.dp)
+                    )
+                }
+            }
+        }
+
+        if (inlinePlayback != null) {
+            com.example.ui.components.InlineCardPlayer(
+                title = inlinePlayback.title,
+                qualities = inlinePlayback.qualities,
+                subtitles = inlinePlayback.subtitles,
+                defaultHeaders = inlinePlayback.headers,
+                initialPositionMs = inlinePlayback.initialPositionMs,
+                exoPlayer = viewModel.sharedPlayerManager.getPlayer(),
+                enableGestures = enableVideoPlayerGestures,
+                lockInlinePortrait = lockInlinePlayerPortrait,
+                onClose = { viewModel.closeInlineVideo(detailsCardId) },
+                onFullscreen = { posMs ->
+                    viewModel.openFullscreenFromInline(detailsCardId, posMs, startInLandscape = true)
+                },
+                onFullscreenWithMode = { posMs, landscape ->
+                    viewModel.openFullscreenFromInline(detailsCardId, posMs, startInLandscape = landscape)
+                },
+                onEnterPip = { posMs ->
+                    viewModel.enterPipFromInline(detailsCardId, posMs)
+                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(20f)
+            )
+        }
+
+        if (isResolvingThisCard && resolvingStatus != null) {
+            com.example.ui.components.InlineResolutionOverlay(
+                statusText = resolvingStatus.orEmpty(),
+                onStopClick = { viewModel.cancelVideoResolution() },
+                backgroundColor = Color.Black,
+                modifier = Modifier.zIndex(20f),
+                stopButtonTestTag = "scene_details_stop_extraction_button"
+            )
+        } else if (isResolvingThisCard && videoResolutionError != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(20f)
+                    .background(palette.surface)
+                    .clickable(enabled = false) {},
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(20.dp)
+                ) {
+                    Text(
+                        text = videoResolutionError.orEmpty(),
+                        color = palette.textPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        textAlign = TextAlign.Center,
+                        lineHeight = 16.sp,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Button(
+                        onClick = { viewModel.dismissVideoError() },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = accent,
+                            contentColor = if (accent.luminance() > 0.55f) Color.Black else Color.White
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp)
+                    ) {
+                        Text(stringResource(R.string.scene_details_ok), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SceneDetailsDescriptionSection(
+    rawDetails: String?,
+    isPornhubScene: Boolean,
+    translateDescriptions: Boolean,
+    descriptionTargetLang: String
+) {
+    val context = LocalContext.current
+    val palette = LocalVaultPalette.current
+    val accent = LocalAccentColor.current
+
+    val storyDetails = remember(rawDetails, isPornhubScene) {
+        val rawStoryDetails = rawDetails?.trim().orEmpty()
+        if (
+            isPornhubScene ||
+            rawStoryDetails.isBlank() ||
+            rawStoryDetails.equals("null", ignoreCase = true) ||
+            rawStoryDetails.equals("undefined", ignoreCase = true) ||
+            rawStoryDetails.equals("none", ignoreCase = true) ||
+            rawStoryDetails.equals("n/a", ignoreCase = true) ||
+            rawStoryDetails.equals("no description available", ignoreCase = true) ||
+            rawStoryDetails.equals("no description available.", ignoreCase = true) ||
+            rawStoryDetails.equals("sexmex official scene", ignoreCase = true)
+        ) {
+            ""
+        } else {
+            rawStoryDetails
+        }
+    }
+
+    var lastNonEmptyStory by remember(isPornhubScene) { mutableStateOf(storyDetails) }
+    if (!isPornhubScene && storyDetails.isNotEmpty() && lastNonEmptyStory != storyDetails) {
+        lastNonEmptyStory = storyDetails
+    }
+
+    if (isPornhubScene) {
+        Spacer(modifier = Modifier.height(22.dp))
+        Text(
+            text = stringResource(R.string.scene_details_description_heading),
+            color = palette.textPrimary,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(modifier = Modifier.height(8.dp))
+        Text(
+            text = stringResource(R.string.scene_details_description_unavailable),
+            color = palette.textMuted,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            modifier = Modifier.testTag("scene_details_description_unavailable")
+        )
+    } else {
+        AnimatedVisibility(
+            visible = storyDetails.isNotEmpty(),
+            enter = expandVertically(
+                animationSpec = AppMotion.DefaultIntSizeSpec,
+                expandFrom = Alignment.Top,
+                clip = true
+            ) + slideInVertically(
+                animationSpec = AppMotion.DefaultIntOffsetSpec,
+                initialOffsetY = { (it * 0.24f).toInt().coerceAtLeast(18) }
+            ) + AppMotion.DefaultFadeIn,
+            exit = AppMotion.DefaultShrinkVertically,
+            label = "scene_details_description_reveal"
+        ) {
+            val displayStory = storyDetails.ifEmpty { lastNonEmptyStory }
+            if (displayStory.isNotEmpty()) {
+                val translationScope = rememberCoroutineScope()
+                var translatedStory by remember(displayStory, descriptionTargetLang) {
+                    mutableStateOf<String?>(null)
+                }
+                var isShowingTranslatedStory by remember(displayStory, descriptionTargetLang) {
+                    mutableStateOf(false)
+                }
+                var isTranslatingStory by remember(displayStory, descriptionTargetLang) {
+                    mutableStateOf(false)
+                }
+                var isStoryExpanded by remember(displayStory) { mutableStateOf(false) }
+
+                val currentTranslated = translatedStory
+                val activeStoryText = if (isShowingTranslatedStory && !currentTranslated.isNullOrBlank()) {
+                    currentTranslated
+                } else {
+                    displayStory
+                }
+
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Spacer(modifier = Modifier.height(22.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = stringResource(R.string.scene_details_description_heading),
+                            color = palette.textPrimary,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+
+                        if (translateDescriptions) {
+                            Box(
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .clickable(enabled = !isTranslatingStory, role = Role.Button) {
+                                        if (isShowingTranslatedStory) {
+                                            isShowingTranslatedStory = false
+                                        } else if (!currentTranslated.isNullOrBlank()) {
+                                            isShowingTranslatedStory = true
+                                        } else {
+                                            isTranslatingStory = true
+                                            translationScope.launch {
+                                                val result = com.example.network.GoogleTranslateService.translateOnline(
+                                                    text = displayStory,
+                                                    targetLang = descriptionTargetLang
+                                                )
+                                                isTranslatingStory = false
+                                                result.onSuccess { translated ->
+                                                    translatedStory = translated
+                                                    isShowingTranslatedStory = true
+                                                }.onFailure {
+                                                    Toast.makeText(
+                                                        context,
+                                                        context.getString(R.string.scene_details_translation_failed),
+                                                        Toast.LENGTH_SHORT
+                                                    ).show()
+                                                }
+                                            }
+                                        }
+                                    }
+                                    .testTag("scene_details_translate_description_button"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isTranslatingStory) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(16.dp),
+                                        color = palette.textPrimary,
+                                        strokeWidth = 1.8.dp
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = appIcon(
+                                            AppIconRole.TRANSLATE,
+                                            isActive = isShowingTranslatedStory
+                                        ),
+                                        contentDescription = if (isShowingTranslatedStory) {
+                                            stringResource(R.string.scene_details_translate_show_original_cd)
+                                        } else {
+                                            stringResource(R.string.scene_details_translate_cd)
+                                        },
+                                        tint = if (isShowingTranslatedStory) palette.textPrimary else palette.textSecondary,
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    val isRtlStory = remember(activeStoryText, descriptionTargetLang, isShowingTranslatedStory) {
+                        val baseLang = descriptionTargetLang.trim().lowercase()
+                            .substringBefore('-').substringBefore('_')
+                        val rtlLangs = setOf("ar", "he", "iw", "fa", "ur", "ps", "sd", "ug", "yi", "ku", "ckb", "dv")
+                        (isShowingTranslatedStory && baseLang in rtlLangs) || activeStoryText.any { ch ->
+                            val dir = Character.getDirectionality(ch)
+                            dir == Character.DIRECTIONALITY_RIGHT_TO_LEFT ||
+                                dir == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC ||
+                                dir == Character.DIRECTIONALITY_RIGHT_TO_LEFT_EMBEDDING ||
+                                dir == Character.DIRECTIONALITY_RIGHT_TO_LEFT_OVERRIDE
+                        }
+                    }
+                    val storyLayoutDirection = if (isRtlStory) LayoutDirection.Rtl else LayoutDirection.Ltr
+                    val storyTextStyle = remember(palette.textSecondary, isRtlStory) {
+                        androidx.compose.ui.text.TextStyle(
+                            color = palette.textSecondary,
+                            fontSize = 14.sp,
+                            lineHeight = 22.sp,
+                            textDirection = if (isRtlStory) TextDirection.Rtl else TextDirection.Ltr,
+                            textAlign = TextAlign.Start
+                        )
+                    }
+                    val textMeasurer = androidx.compose.ui.text.rememberTextMeasurer()
+                    val density = androidx.compose.ui.platform.LocalDensity.current
+
+                    CompositionLocalProvider(LocalLayoutDirection provides storyLayoutDirection) {
+                        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                            val maxWidthPx = constraints.maxWidth
+                            val collapsedLayout = remember(activeStoryText, maxWidthPx, storyTextStyle, storyLayoutDirection) {
+                                textMeasurer.measure(
+                                    text = androidx.compose.ui.text.AnnotatedString(activeStoryText),
+                                    style = storyTextStyle,
+                                    overflow = TextOverflow.Ellipsis,
+                                    softWrap = true,
+                                    maxLines = 3,
+                                    layoutDirection = storyLayoutDirection,
+                                    constraints = androidx.compose.ui.unit.Constraints(maxWidth = maxWidthPx)
+                                )
+                            }
+                            val fullLayout = remember(activeStoryText, maxWidthPx, storyTextStyle, storyLayoutDirection) {
+                                textMeasurer.measure(
+                                    text = androidx.compose.ui.text.AnnotatedString(activeStoryText),
+                                    style = storyTextStyle,
+                                    overflow = TextOverflow.Clip,
+                                    softWrap = true,
+                                    maxLines = Int.MAX_VALUE,
+                                    layoutDirection = storyLayoutDirection,
+                                    constraints = androidx.compose.ui.unit.Constraints(maxWidth = maxWidthPx)
+                                )
+                            }
+                            val collapsedHeightPx = collapsedLayout.size.height
+                            val expandedHeightPx = fullLayout.size.height.coerceAtLeast(collapsedHeightPx)
+                            val canToggleStory = fullLayout.lineCount > 3 || collapsedLayout.hasVisualOverflow
+
+                            val animatedStoryHeightPx by animateIntAsState(
+                                targetValue = if (isStoryExpanded) expandedHeightPx else collapsedHeightPx,
+                                animationSpec = AppMotion.DefaultIntSpec,
+                                label = "scene_story_height_px"
+                            )
+                            val isAnimatingOrExpanded = isStoryExpanded || animatedStoryHeightPx > collapsedHeightPx + 2
+
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .then(
+                                            if (canToggleStory) {
+                                                Modifier
+                                                    .height(with(density) { animatedStoryHeightPx.toDp() })
+                                                    .clipToBounds()
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                ) {
+                                    Text(
+                                        text = activeStoryText,
+                                        style = storyTextStyle,
+                                        maxLines = if (!canToggleStory || isAnimatingOrExpanded) Int.MAX_VALUE else 3,
+                                        overflow = if (!canToggleStory || isAnimatingOrExpanded) TextOverflow.Clip else TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("scene_details_story_text")
+                                    )
+                                }
+
+                                if (canToggleStory || isStoryExpanded) {
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = if (isStoryExpanded) {
+                                            stringResource(R.string.scene_details_show_less)
+                                        } else {
+                                            stringResource(R.string.scene_details_show_more)
+                                        },
+                                        color = accent,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .clickable(role = Role.Button) { isStoryExpanded = !isStoryExpanded }
+                                            .padding(horizontal = 4.dp, vertical = 6.dp)
+                                            .testTag("scene_details_story_toggle")
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SceneDetailsPhotosetSection(
+    viewModel: MainViewModel,
+    currentScene: StashScene,
+    photosetItems: List<ViperPhotosetItem>,
+    isPornhubScene: Boolean,
+    highQualityJavPhotoset: Boolean,
+    isBetaTest: Boolean,
+    onOpenFullGallery: () -> Unit,
+    onOpenPhotoIndex: (Int) -> Unit,
+    useStageCardsStyle: Boolean = false,
+    stageIsLight: Boolean = false
+) {
+    val palette = LocalVaultPalette.current
+    val accent = LocalAccentColor.current
+
+    AnimatedVisibility(
+        visible = !isPornhubScene && photosetItems.isNotEmpty(),
+        enter = AppMotion.DefaultExpandVertically,
+        exit = AppMotion.DefaultShrinkVertically
+    ) {
+        val previewThumbnails = remember(photosetItems) {
+            photosetItems.take(12)
+        }
+        val isSceneJav = remember(currentScene) {
+            currentScene.isJavStash || com.example.network.StashDbApiService.isJavScene(currentScene)
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .animateContentSize(
+                    animationSpec = AppMotion.DefaultIntSizeSpec
+                )
+        ) {
+            Spacer(modifier = Modifier.height(24.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("scene_details_photoset_header"),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.scene_details_photoset_heading),
+                        color = palette.textPrimary,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(
+                                if (useStageCardsStyle) {
+                                    SceneStageCardTokens.pillBackgroundColor(stageIsLight)
+                                } else {
+                                    accent.copy(alpha = 0.14f)
+                                }
+                            )
+                            .then(
+                                if (useStageCardsStyle) {
+                                    Modifier.border(
+                                        width = 1.dp,
+                                        color = SceneStageCardTokens.pillBorderColor(stageIsLight),
+                                        shape = CircleShape
+                                    )
+                                } else {
+                                    Modifier
+                                }
+                            )
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        val pillCountColor = when {
+                            useStageCardsStyle && !stageIsLight -> Color.White
+                            isAppLightTheme() || accent.luminance() > 0.35f -> accent
+                            else -> palette.textPrimary
+                        }
+                        Text(
+                            text = "${photosetItems.size}",
+                            color = pillCountColor,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                Text(
+                    text = stringResource(R.string.scene_details_photoset_view_all),
+                    color = accent,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(role = Role.Button, onClick = onOpenFullGallery)
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                        .testTag("scene_details_photoset_view_all")
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            val photosetRowState = com.example.ui.components.rememberRestorableLazyListState(
+                scrollKey = "scene_details_photoset_${currentScene.id}",
+                viewModel = viewModel,
+                itemCount = previewThumbnails.size
+            )
+            LazyRow(
+                state = photosetRowState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("scene_details_photoset_row"),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(horizontal = 2.dp, vertical = 4.dp)
+            ) {
+                itemsIndexed(
+                    items = previewThumbnails,
+                    key = { idx, item -> "${idx}_${item.originalUrl.ifBlank { item.thumbnailUrl }}" }
+                ) { idx, item ->
+                    val isJavPhotosetItem = isSceneJav ||
+                        item.originalUrl.contains("pics.dmm.co.jp", ignoreCase = true) ||
+                        item.thumbnailUrl.contains("pics.dmm.co.jp", ignoreCase = true)
+                    val useDirectOriginal = highQualityJavPhotoset && isJavPhotosetItem
+                    val fallbackThumbUrl = remember(item.thumbnailUrl, item.originalUrl) {
+                        com.example.network.Vipercrape.getThumbnailUrl(item.thumbnailUrl.ifBlank { item.originalUrl })
+                    }
+                    val displayUrl = remember(item.originalUrl, item.thumbnailUrl, useDirectOriginal) {
+                        if (useDirectOriginal) {
+                            com.example.network.Vipercrape.getOriginalUrl(item.originalUrl.ifBlank { item.thumbnailUrl })
+                        } else {
+                            fallbackThumbUrl
+                        }
+                    }
+                    var isThumbLoaded by remember(displayUrl) { mutableStateOf(false) }
+
+                    PhotosetEditorialCard(
+                        imageUrl = displayUrl,
+                        index = idx,
+                        contentDescription = stringResource(R.string.scene_details_photoset_thumb_cd),
+                        isBetaTest = isBetaTest,
+                        isLoaded = isThumbLoaded,
+                        highQuality = useDirectOriginal,
+                        fallbackImageUrl = if (useDirectOriginal) {
+                            fallbackThumbUrl
+                        } else {
+                            item.originalUrl.takeIf { it.isNotBlank() && !it.equals(displayUrl, ignoreCase = true) }
+                        },
+                        useStageStyle = useStageCardsStyle,
+                        stageIsLight = stageIsLight,
+                        onImageSuccess = { isThumbLoaded = true },
+                        onResolvedImageSuccess = { state, resolvedUrl ->
+                            val drawable = state.result.drawable
+                            val w = drawable.intrinsicWidth
+                            val h = drawable.intrinsicHeight
+                            if (w > 0 && h > 0) {
+                                com.example.ui.components.PhotosetAspectRatioCache.put(
+                                    resolvedUrl,
+                                    (w.toFloat() / h.toFloat()).coerceIn(0.45f, 2.2f)
+                                )
+                            }
+                            isThumbLoaded = true
+                        },
+                        onImageError = { isThumbLoaded = true },
+                        onClick = { onOpenPhotoIndex(idx) },
+                        modifier = Modifier
+                            .width(124.dp)
+                            .height(168.dp)
+                            .testTag("scene_details_photoset_thumb")
+                    )
+                }
+
+                if (photosetItems.size > previewThumbnails.size) {
+                    item(key = "photoset_more_card") {
+                        val remainingCount = photosetItems.size - previewThumbnails.size
+                        PhotosetMoreGalleryCard(
+                            remainingCount = remainingCount,
+                            onClick = onOpenFullGallery,
+                            useStageStyle = useStageCardsStyle,
+                            stageIsLight = stageIsLight,
+                            modifier = Modifier
+                                .width(124.dp)
+                                .height(168.dp)
+                                .testTag("scene_details_photoset_more")
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Isolated Performers section collecting `allActors` locally and building a single ActorLookupIndex
+ * for the entire row instead of rebuilding it for every performer card.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun SceneDetailsPerformersSection(
+    viewModel: MainViewModel,
+    currentScene: StashScene,
+    allPerformers: List<StashPerformer>,
+    isCatalogueNativeAvatarScene: Boolean,
+    isCurrentSceneSexMex: Boolean,
+    isStashDbOrJavStashScene: Boolean,
+    isBetaTest: Boolean,
+    javstashApiKey: String,
+    stashDbApiKey: String,
+    onRequestUnfollowPerformer: (StashPerformer) -> Unit,
+    onSelectSexMexPerformer: (StashPerformer, String, String) -> Unit,
+    headingColor: Color? = null,
+    nameColor: Color? = null
+) {
+    if (allPerformers.isEmpty()) return
+
+    val context = LocalContext.current
+    val palette = LocalVaultPalette.current
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val transitionSettledState = com.example.ui.components.LocalScreenTransitionSettledState.current
+
+    val allActors by viewModel.allActors.collectAsStateWithLifecycle()
+    val actorLookupIndex = remember(allActors) { ActorLookupIndex(allActors) }
+
+    Spacer(modifier = Modifier.height(24.dp))
+    Text(
+        text = stringResource(R.string.scene_details_performers_heading),
+        color = headingColor ?: palette.textPrimary,
+        fontSize = 18.sp,
+        fontWeight = FontWeight.Bold
+    )
+    Spacer(modifier = Modifier.height(14.dp))
+
+    val pinnedRemoteFramings = remember(currentScene.id) { HashSet<String>() }
+    val loadedAvatarFramings = remember(currentScene.id) { HashSet<String>() }
+    var previewPerformerKey by rememberSaveable(currentScene.id) { mutableStateOf<String?>(null) }
+
+    val performersRowState = com.example.ui.components.rememberRestorableLazyListState(
+        scrollKey = "scene_details_performers_${currentScene.id}",
+        viewModel = viewModel,
+        itemCount = allPerformers.size
+    )
+    val canScrollStart by remember(performersRowState) {
+        derivedStateOf { performersRowState.canScrollBackward }
+    }
+    val canScrollEnd by remember(performersRowState) {
+        derivedStateOf { performersRowState.canScrollForward }
+    }
+    val startFadeAlpha by animateFloatAsState(
+        targetValue = if (canScrollStart) 1f else 0f,
+        animationSpec = tween(durationMillis = 220, easing = AppMotion.SmoothEaseOut),
+        label = "performers_start_fade_alpha"
+    )
+    val endFadeAlpha by animateFloatAsState(
+        targetValue = if (canScrollEnd) 1f else 0f,
+        animationSpec = tween(durationMillis = 220, easing = AppMotion.SmoothEaseOut),
+        label = "performers_end_fade_alpha"
+    )
+    val fadeWidthPx = with(LocalDensity.current) { 28.dp.toPx() }
+    val needsEdgeFade = startFadeAlpha > 0.01f || endFadeAlpha > 0.01f
+
+    LazyRow(
+        state = performersRowState,
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                compositingStrategy = if (needsEdgeFade) {
+                    CompositingStrategy.Offscreen
+                } else {
+                    CompositingStrategy.Auto
+                }
+            }
+            .drawWithContent {
+                drawContent()
+                val leftAlpha = if (isRtl) endFadeAlpha else startFadeAlpha
+                val rightAlpha = if (isRtl) startFadeAlpha else endFadeAlpha
+                if (size.width > 0f && (leftAlpha > 0.01f || rightAlpha > 0.01f)) {
+                    val fadeFrac = (fadeWidthPx / size.width).coerceIn(0f, 0.25f)
+                    val leftEdgeColor = Color.Black.copy(alpha = 1f - leftAlpha)
+                    val rightEdgeColor = Color.Black.copy(alpha = 1f - rightAlpha)
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            0.0f to leftEdgeColor,
+                            fadeFrac to Color.Black,
+                            (1f - fadeFrac) to Color.Black,
+                            1.0f to rightEdgeColor,
+                            startX = 0f,
+                            endX = size.width
+                        ),
+                        blendMode = BlendMode.DstIn
+                    )
+                }
+            }
+            .testTag("scene_details_performers_row"),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(horizontal = 4.dp)
+    ) {
+        items(allPerformers, key = { it.id.ifBlank { it.name.trim().lowercase(Locale.US) } }) { perf ->
+            val perfKey = remember(perf.id, perf.name) {
+                perf.id.ifBlank { perf.name.trim().lowercase(Locale.US) }
+            }
+            val cleanedName = remember(perf.name) {
+                cleanPerformerName(perf.name)
+            }
+            val savedActorMatch = remember(perf.id, perf.name, cleanedName, actorLookupIndex) {
+                actorLookupIndex.find(
+                    id = perf.id,
+                    name = cleanedName.ifBlank { perf.name }
+                )
+            }
+            val matchingActor = if (isCatalogueNativeAvatarScene) null else savedActorMatch
+            val isPerformerSavedInFavorites = savedActorMatch != null
+            val savedCustomAvatar = matchingActor?.imageUrl?.trim()?.takeIf { it.isNotEmpty() }
+            var resolvedStashAvatar by remember(perfKey, isCatalogueNativeAvatarScene) {
+                if (isCatalogueNativeAvatarScene) {
+                    val nativeInitial = viewModel.peekCatalogueNativePerformerAvatar(currentScene, perf).orEmpty()
+                    mutableStateOf(nativeInitial)
+                } else {
+                    val raw = perf.imageUrl?.trim().orEmpty()
+                    mutableStateOf(if (raw.contains("sexmex", ignoreCase = true)) "" else raw)
+                }
+            }
+            LaunchedEffect(perfKey, perf.imageUrl) {
+                if (!isCatalogueNativeAvatarScene && resolvedStashAvatar.isEmpty()) {
+                    val raw = perf.imageUrl?.trim().orEmpty()
+                    if (raw.isNotEmpty() && !raw.contains("sexmex", ignoreCase = true)) {
+                        resolvedStashAvatar = raw
+                    }
+                }
+            }
+            LaunchedEffect(perfKey, resolvedStashAvatar, savedCustomAvatar, isCatalogueNativeAvatarScene) {
+                if (isCatalogueNativeAvatarScene) {
+                    if (resolvedStashAvatar.isEmpty()) {
+                        com.example.ui.components.awaitScreenTransitionSettled(transitionSettledState)
+                        val fetchedNative = viewModel.resolveCatalogueNativePerformerAvatar(currentScene, perf)
+                        if (!fetchedNative.isNullOrBlank()) {
+                            resolvedStashAvatar = fetchedNative
+                        }
+                    }
+                    return@LaunchedEffect
+                }
+                if (savedCustomAvatar == null && resolvedStashAvatar.isEmpty() && cleanedName.isNotBlank()) {
+                    com.example.ui.components.awaitScreenTransitionSettled(transitionSettledState)
+                    val isPerfJav = currentScene.isJavStash || perf.isJavStash
+                    val key = if (isPerfJav) {
+                        javstashApiKey.ifBlank { com.example.data.TestDefaults.JAVSTASH_KEY }
+                    } else {
+                        stashDbApiKey.ifBlank { com.example.data.TestDefaults.STASHDB_KEY }
+                    }
+                    val fetched = com.example.network.StashDbApiService.resolvePerformerAvatarFromStashDb(
+                        performerName = cleanedName,
+                        apiKey = key,
+                        isJavStash = isPerfJav
+                    )
+                    if (!fetched.isNullOrBlank()) {
+                        resolvedStashAvatar = fetched
+                    }
+                }
+            }
+            val framing = remember(matchingActor, resolvedStashAvatar) {
+                ActorPhotoFraming.resolveFraming(
+                    savedActor = matchingActor,
+                    fallbackImageUrl = resolvedStashAvatar
+                )
+            }
+            val avatarUrl = framing.imageUrl
+            val framingKey = remember(perf.id, avatarUrl, framing.posX, framing.posY, framing.zoom) {
+                "${perf.id}|$avatarUrl|${framing.posX}|${framing.posY}|${framing.zoom}"
+            }
+            var isImageLoaded by remember(framingKey) {
+                mutableStateOf(loadedAvatarFramings.contains(framingKey))
+            }
+
+            val performerHaptic = androidx.compose.ui.platform.LocalHapticFeedback.current
+            val openPerformerProfile: () -> Unit = {
+                if (isCurrentSceneSexMex) {
+                    val displayPerfName = savedActorMatch?.name?.trim()?.takeIf { it.isNotEmpty() }
+                        ?: cleanedName.ifBlank { perf.name }
+                    onSelectSexMexPerformer(
+                        perf.copy(
+                            name = displayPerfName,
+                            imageUrl = avatarUrl.ifBlank { perf.imageUrl }
+                        ),
+                        displayPerfName,
+                        avatarUrl
+                    )
+                } else {
+                    viewModel.openHomeCatalogActor(currentScene, perf)
+                }
+            }
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .width(84.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .combinedClickable(
+                        onClick = openPerformerProfile,
+                        onLongClick = {
+                            performerHaptic.performHapticFeedback(
+                                androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress
+                            )
+                            previewPerformerKey = perfKey
+                        }
+                    )
+                    .testTag("scene_performer_${perf.id}")
+                    .padding(vertical = 6.dp)
+            ) {
+                Box(
+                    modifier = Modifier.size(76.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                            .background(palette.cardBg)
+                            .border(1.5.dp, palette.border.copy(alpha = 0.5f), CircleShape)
+                            .adaptiveSkeleton(
+                                shape = CircleShape,
+                                enabled = !isImageLoaded && avatarUrl.isNotEmpty()
+                            ),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (avatarUrl.isNotEmpty()) {
+                            val shouldPinRemote = remember(framingKey) {
+                                pinnedRemoteFramings.contains(framingKey)
+                            }
+                            val actorDisplay = remember(
+                                framingKey,
+                                shouldPinRemote,
+                                context
+                            ) {
+                                com.example.util.ProfileImageOptimizer.resolveActorDisplay(
+                                    context = context,
+                                    rawUrl = avatarUrl,
+                                    posX = framing.posX,
+                                    posY = framing.posY,
+                                    zoom = framing.zoom,
+                                    sizePx = 220,
+                                    crossfadeMs = 0,
+                                    memoryKeySuffix = "scene_details",
+                                    useLocalCache = !shouldPinRemote
+                                )
+                            }
+                            LaunchedEffect(framingKey, actorDisplay.isCroppedLocalCache) {
+                                if (!actorDisplay.isCroppedLocalCache) {
+                                    pinnedRemoteFramings.add(framingKey)
+                                }
+                            }
+                            var wasPerformerCacheHit by remember(framingKey) { mutableStateOf(false) }
+                            val performerReveal = com.example.ui.components.rememberSceneCoverRevealState(
+                                isImageLoaded = isImageLoaded,
+                                isImageError = false,
+                                wasMemoryCacheHit = wasPerformerCacheHit,
+                                label = "scene_details_performer_reveal"
+                            )
+                            AsyncImage(
+                                model = actorDisplay.request,
+                                contentDescription = savedActorMatch?.name?.takeIf { it.isNotBlank() } ?: cleanedName,
+                                contentScale = ContentScale.Crop,
+                                alignment = BiasAlignment(actorDisplay.biasX, actorDisplay.biasY),
+                                onSuccess = { state ->
+                                    if (state.result.dataSource == coil.decode.DataSource.MEMORY_CACHE) {
+                                        wasPerformerCacheHit = true
+                                    }
+                                    loadedAvatarFramings.add(framingKey)
+                                    isImageLoaded = true
+                                },
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        alpha = performerReveal.alpha
+                                        scaleX = performerReveal.scale
+                                        scaleY = performerReveal.scale
+                                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin.Center
+                                    }
+                                    .privacyImageBlur(isBetaTest)
+                                    .applyActorZoomAndPan(
+                                        actorDisplay.zoom,
+                                        actorDisplay.biasX,
+                                        actorDisplay.biasY
+                                    )
+                            )
+                        } else {
+                            Icon(
+                                imageVector = appIcon(AppIconRole.ACTOR),
+                                contentDescription = savedActorMatch?.name?.trim()?.takeIf { it.isNotEmpty() } ?: cleanedName,
+                                tint = palette.textSecondary.copy(alpha = 0.5f),
+                                modifier = Modifier.size(36.dp)
+                            )
+                        }
+                    }
+
+                    if (isStashDbOrJavStashScene) {
+                        FollowStatusBadge(
+                            isSaved = isPerformerSavedInFavorites,
+                            onClick = {
+                                if (isPerformerSavedInFavorites) {
+                                    onRequestUnfollowPerformer(perf)
+                                } else {
+                                    val performerToSave = if (perf.imageUrl.isNullOrBlank() && avatarUrl.isNotBlank()) {
+                                        perf.copy(imageUrl = avatarUrl)
+                                    } else {
+                                        perf
+                                    }
+                                    viewModel.toggleSaveActor(performerToSave)
+                                }
+                            },
+                            testTag = if (isPerformerSavedInFavorites) {
+                                "scene_performer_favorite_badge_${perf.id}"
+                            } else {
+                                "scene_performer_add_badge_${perf.id}"
+                            },
+                            favoriteContentDescription = stringResource(R.string.scene_details_favorite_performer_cd),
+                            followContentDescription = stringResource(R.string.scene_details_follow_performer_cd),
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .offset(x = 13.dp, y = 13.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Text(
+                    text = savedActorMatch?.name?.trim()?.takeIf { it.isNotEmpty() } ?: cleanedName,
+                    color = nameColor ?: palette.textPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    textAlign = TextAlign.Center,
+                    minLines = 2,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    lineHeight = 16.sp,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
+
+    val previewPerf = remember(previewPerformerKey, allPerformers) {
+        previewPerformerKey?.let { keyVal ->
+            allPerformers.firstOrNull { it.id.ifBlank { it.name.trim().lowercase(Locale.US) } == keyVal }
+        }
+    }
+    if (previewPerf != null) {
+        val cleanedName = remember(previewPerf.name) { cleanPerformerName(previewPerf.name) }
+        val savedActorMatch = remember(previewPerf.id, previewPerf.name, cleanedName, actorLookupIndex) {
+            actorLookupIndex.find(
+                id = previewPerf.id,
+                name = cleanedName.ifBlank { previewPerf.name }
+            )
+        }
+        val matchingActor = if (isCatalogueNativeAvatarScene) null else savedActorMatch
+        val isPerformerSavedInFavorites = savedActorMatch != null
+        val fallbackAvatarUrl = remember(previewPerf.id, previewPerf.imageUrl, isCatalogueNativeAvatarScene) {
+            if (isCatalogueNativeAvatarScene) {
+                viewModel.peekCatalogueNativePerformerAvatar(currentScene, previewPerf).orEmpty()
+            } else {
+                val raw = previewPerf.imageUrl?.trim().orEmpty()
+                if (raw.contains("sexmex", ignoreCase = true)) "" else raw
+            }
+        }
+        val previewFraming = remember(matchingActor, fallbackAvatarUrl) {
+            ActorPhotoFraming.resolveFraming(
+                savedActor = matchingActor,
+                fallbackImageUrl = fallbackAvatarUrl
+            )
+        }
+        val displayPerfName = savedActorMatch?.name?.trim()?.takeIf { it.isNotEmpty() }
+            ?: cleanedName.ifBlank { previewPerf.name }
+        val followLabel = androidx.compose.ui.res.stringResource(
+            if (isPerformerSavedInFavorites) R.string.profile_preview_action_following
+            else R.string.profile_preview_action_follow
+        )
+        val profileLabel = androidx.compose.ui.res.stringResource(R.string.profile_preview_action_profile)
+
+        val previewActions = buildList {
+            if (isStashDbOrJavStashScene) {
+                add(
+                    com.example.ui.components.ProfilePreviewAction(
+                        label = followLabel,
+                        icon = AppIconRole.HEART,
+                        isActive = isPerformerSavedInFavorites,
+                        dismissOnClick = isPerformerSavedInFavorites,
+                        testTag = "profile_preview_follow_button",
+                        onClick = {
+                            if (isPerformerSavedInFavorites) {
+                                onRequestUnfollowPerformer(previewPerf)
+                            } else {
+                                val performerToSave = if (previewPerf.imageUrl.isNullOrBlank() && previewFraming.imageUrl.isNotBlank()) {
+                                    previewPerf.copy(imageUrl = previewFraming.imageUrl)
+                                } else {
+                                    previewPerf
+                                }
+                                viewModel.toggleSaveActor(performerToSave)
+                            }
+                        }
+                    )
+                )
+            }
+            add(
+                com.example.ui.components.ProfilePreviewAction(
+                    label = profileLabel,
+                    icon = AppIconRole.ACTOR,
+                    dismissOnClick = true,
+                    testTag = "profile_preview_open_profile_button",
+                    onClick = {
+                        if (isCurrentSceneSexMex) {
+                            onSelectSexMexPerformer(
+                                previewPerf.copy(
+                                    name = displayPerfName,
+                                    imageUrl = previewFraming.imageUrl.ifBlank { previewPerf.imageUrl }
+                                ),
+                                displayPerfName,
+                                previewFraming.imageUrl
+                            )
+                        } else {
+                            viewModel.openHomeCatalogActor(currentScene, previewPerf)
+                        }
+                    }
+                )
+            )
+        }
+
+        com.example.ui.components.ProfilePicturePreviewModal(
+            displayName = displayPerfName,
+            image = com.example.ui.components.ProfilePreviewImage.Actor(
+                rawUrl = previewFraming.imageUrl,
+                posX = previewFraming.posX,
+                posY = previewFraming.posY,
+                zoom = previewFraming.zoom
+            ),
+            actions = previewActions,
+            onDismiss = { previewPerformerKey = null }
+        )
+    }
+}
+
+/**
+ * Isolated Studio & Parent Studio section collecting `allStudios` locally so saved-studio changes
+ * and background color edits only recompose the studio section.
+ */
+@Composable
+internal fun SceneDetailsStudioSectionContainer(
+    viewModel: MainViewModel,
+    currentScene: StashScene,
+    studioLogoConfigs: Map<String, StudioLogoConfig>,
+    isBetaTest: Boolean,
+    isStashDbOrJavStashScene: Boolean,
+    stashDbApiKey: String,
+    javstashApiKey: String,
+    sharedResolvedPrimaryLogoUrl: String?,
+    onPrimaryLogoResolved: (String?) -> Unit,
+    onRequestUnfollowStudio: (studioId: String?, studioName: String, isJavStash: Boolean) -> Unit
+) {
+    val primaryStudioName = remember(currentScene.studioName, currentScene.studioId, currentScene.id) {
+        currentScene.studioName?.trim().orEmpty().ifEmpty {
+            if (currentScene.studioId.equals("sexmex", ignoreCase = true) ||
+                currentScene.id.contains("sexmex", ignoreCase = true)
+            ) {
+                "SexMex"
+            } else {
+                ""
+            }
+        }
+    }
+    if (primaryStudioName.isEmpty() && currentScene.parentStudioName.isNullOrBlank()) return
+
+    val allStudios by viewModel.allStudios.collectAsStateWithLifecycle()
+    val studioManualBgMap = remember(studioLogoConfigs, allStudios) {
+        buildMap {
+            for (studio in allStudios) {
+                val hex = studio.logoBgColor?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+                put(normalizeStudioConfigKey(studio.name), hex)
+            }
+            for ((normKey, cfg) in studioLogoConfigs) {
+                val hex = cfg.circleBgColorHex?.trim()?.takeIf { it.isNotEmpty() } ?: continue
+                put(normKey, hex)
+            }
+        }
+    }
+    var bgEditStudioName by rememberSaveable(currentScene.id) { mutableStateOf<String?>(null) }
+    var bgEditLogoUrl by rememberSaveable(currentScene.id) { mutableStateOf<String?>(null) }
+    var bgEditIsSexMex by rememberSaveable(currentScene.id) { mutableStateOf(false) }
+
+    Spacer(modifier = Modifier.height(24.dp))
+    val studioApiKey = if (currentScene.isJavStash) {
+        javstashApiKey.ifBlank { com.example.data.TestDefaults.JAVSTASH_KEY }
+    } else {
+        stashDbApiKey.ifBlank { com.example.data.TestDefaults.STASHDB_KEY }
+    }
+
+    SceneStudioHierarchySection(
+        scene = currentScene,
+        primaryStudioName = primaryStudioName.ifEmpty {
+            currentScene.parentStudioName?.trim().orEmpty()
+        },
+        apiKey = studioApiKey,
+        isBetaTest = isBetaTest,
+        savedStudios = allStudios,
+        isStashDbOrJavStashScene = isStashDbOrJavStashScene,
+        studioManualBgMap = studioManualBgMap,
+        sharedResolvedPrimaryLogoUrl = sharedResolvedPrimaryLogoUrl,
+        onPrimaryLogoResolved = onPrimaryLogoResolved,
+        onOpenPrimaryStudio = {
+            when {
+                primaryStudioName.equals("PornHub", ignoreCase = true) ||
+                    currentScene.studioId.equals("pornhub", ignoreCase = true) ||
+                    currentScene.id.startsWith("ph_", ignoreCase = true) ->
+                    viewModel.navigateTo(ScreenState.PornhubFeed)
+                primaryStudioName.equals("xHamster", ignoreCase = true) ||
+                    currentScene.studioId.equals("xhamster", ignoreCase = true) ||
+                    currentScene.id.startsWith("xh_", ignoreCase = true) ->
+                    viewModel.navigateTo(ScreenState.XhamsterFeed)
+                else -> viewModel.openHomeCatalogStudio(currentScene)
+            }
+        },
+        onOpenParentStudio = { parentId, parentName ->
+            viewModel.navigateTo(
+                ScreenState.HomeStudio(
+                    studioId = parentId,
+                    studioName = parentName,
+                    isJavStash = currentScene.isJavStash
+                )
+            )
+        },
+        onLongPressStudioLogo = { targetStudioName, targetLogoUrl, isSexMexLogo ->
+            bgEditStudioName = targetStudioName
+            bgEditLogoUrl = targetLogoUrl
+            bgEditIsSexMex = isSexMexLogo
+        },
+        onToggleSaveStudio = { id, name, logo, isJav ->
+            viewModel.toggleSaveStudio(id, name, logo, isJav)
+        },
+        onUnfollowStudio = onRequestUnfollowStudio
+    )
+
+    bgEditStudioName?.let { editName ->
+        StudioLogoBackgroundDialog(
+            studioName = editName,
+            logoUrl = bgEditLogoUrl,
+            fallbackDrawableRes = if (bgEditLogoUrl.isNullOrBlank() && bgEditIsSexMex) {
+                R.drawable.ic_sexmex
+            } else {
+                null
+            },
+            initialManualHex = studioManualBgMap[normalizeStudioConfigKey(editName)],
+            onDismiss = {
+                bgEditStudioName = null
+                bgEditLogoUrl = null
+                bgEditIsSexMex = false
+            },
+            onSave = { selectedHex ->
+                viewModel.setStudioCircleBgColor(editName, selectedHex)
+            }
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
+@Composable
+internal fun SceneDetailsTagsSection(
+    tags: List<String>,
+    onTagClick: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    sceneId: String = "",
+    useStageCardsStyle: Boolean = false,
+    stageIsLight: Boolean = false,
+    headingColor: Color? = null,
+    dominantCardColor: Color? = null,
+    dominantChipColor: Color? = null,
+    dominantContentColor: Color? = null
+) {
+    val cleanTags = remember(tags) {
+        tags.map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinctBy { it.lowercase(Locale.US) }
+    }
+    if (cleanTags.isEmpty()) return
+
+    val palette = LocalVaultPalette.current
+    val settingsColors = rememberSettingsColors()
+    val colorScheme = MaterialTheme.colorScheme
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    @Suppress("DEPRECATION")
+    val clipboard = LocalClipboardManager.current
+
+    val collapsedTagLimit = 8
+    val canExpand = cleanTags.size > collapsedTagLimit
+    var isExpanded by rememberSaveable(sceneId) { mutableStateOf(false) }
+    val visibleTags = remember(cleanTags, isExpanded, canExpand) {
+        if (isExpanded || !canExpand) cleanTags else cleanTags.take(collapsedTagLimit)
+    }
+
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (isExpanded) 180f else 0f,
+        animationSpec = spring(
+            dampingRatio = 0.82f,
+            stiffness = Spring.StiffnessMediumLow
+        ),
+        label = "scene_tags_chevron_rotation"
+    )
+
+    val targetChipBg = dominantChipColor ?: settingsColors.buttonContainer
+    val targetChipText = dominantContentColor ?: settingsColors.textPrimary
+    val targetToggleBg = if (dominantChipColor != null && dominantContentColor != null) {
+        androidx.compose.ui.graphics.lerp(dominantChipColor, dominantContentColor, 0.14f)
+    } else {
+        colorScheme.primaryContainer
+    }
+    val targetToggleText = dominantContentColor ?: colorScheme.onPrimaryContainer
+    val targetCardBg = dominantCardColor ?: settingsColors.cardContainer
+    val chipBgColor by animateColorAsState(
+        targetValue = targetChipBg,
+        animationSpec = AppMotion.DefaultColorSpec,
+        label = "scene_tags_chip_bg"
+    )
+    val chipTextColor by animateColorAsState(
+        targetValue = targetChipText,
+        animationSpec = AppMotion.DefaultColorSpec,
+        label = "scene_tags_chip_fg"
+    )
+    val toggleBgColor by animateColorAsState(
+        targetValue = targetToggleBg,
+        animationSpec = AppMotion.DefaultColorSpec,
+        label = "scene_tags_toggle_bg"
+    )
+    val toggleTextColor by animateColorAsState(
+        targetValue = targetToggleText,
+        animationSpec = AppMotion.DefaultColorSpec,
+        label = "scene_tags_toggle_fg"
+    )
+    val cardBgColor by animateColorAsState(
+        targetValue = targetCardBg,
+        animationSpec = AppMotion.DefaultColorSpec,
+        label = "scene_tags_card_bg"
+    )
+    val subtleDividerColor = chipTextColor.copy(alpha = 0.08f)
+    val cardShape = RoundedCornerShape(22.dp)
+
+    val cardContent: @Composable () -> Unit = {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .animateContentSize(
+                    animationSpec = spring(
+                        dampingRatio = 0.86f,
+                        stiffness = Spring.StiffnessMediumLow
+                    )
+                )
+        ) {
+            FlowRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = 14.dp,
+                        end = 14.dp,
+                        top = 10.dp,
+                        bottom = if (canExpand) 4.dp else 10.dp
+                    ),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(0.dp)
+            ) {
+                visibleTags.forEachIndexed { index, tagName ->
+                    key(tagName) {
+                        val tagInteraction = remember { MutableInteractionSource() }
+                        Box(
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .combinedClickable(
+                                    interactionSource = tagInteraction,
+                                    indication = null,
+                                    role = Role.Button,
+                                    onClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        onTagClick(tagName)
+                                    },
+                                    onLongClick = {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        clipboard.setText(AnnotatedString(tagName))
+                                        Toast.makeText(
+                                            context,
+                                            context.getString(R.string.scene_details_copied_tag, tagName),
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                )
+                                .testTag("scene_details_tag_chip_$index"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .manhwaPressSpring(
+                                        interactionSource = tagInteraction,
+                                        pressedScale = 0.94f
+                                    )
+                                    .clip(CircleShape)
+                                    .background(chipBgColor)
+                                    .indication(
+                                        interactionSource = tagInteraction,
+                                        indication = LocalIndication.current
+                                    )
+                                    .padding(horizontal = 13.dp, vertical = 7.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = tagName,
+                                    color = chipTextColor,
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 16.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (canExpand) {
+                Spacer(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .height(1.dp)
+                        .background(subtleDividerColor)
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    val toggleInteraction = remember { MutableInteractionSource() }
+                    val toggleCd = stringResource(
+                        if (isExpanded) R.string.scene_details_tags_toggle_cd_collapse
+                        else R.string.scene_details_tags_toggle_cd_expand
+                    )
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clickable(
+                                interactionSource = toggleInteraction,
+                                indication = null,
+                                role = Role.Button,
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    isExpanded = !isExpanded
+                                }
+                            )
+                            .testTag("scene_details_tags_expand_button"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .manhwaPressSpring(
+                                    interactionSource = toggleInteraction,
+                                    pressedScale = 0.92f
+                                )
+                                .clip(CircleShape)
+                                .background(toggleBgColor)
+                                .indication(
+                                    interactionSource = toggleInteraction,
+                                    indication = LocalIndication.current
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = appIcon(AppIconRole.CHEVRON_DOWN),
+                                contentDescription = toggleCd,
+                                tint = toggleTextColor,
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .graphicsLayer { rotationZ = chevronRotation }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("scene_details_tags_section")
+    ) {
+        Spacer(modifier = Modifier.height(24.dp))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = stringResource(R.string.scene_details_tags_heading),
+                color = headingColor ?: palette.textPrimary,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Box(
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(chipBgColor.copy(alpha = 0.85f))
+                    .padding(horizontal = 8.dp, vertical = 2.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = cleanTags.size.toString(),
+                    color = chipTextColor.copy(alpha = 0.82f),
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
+            }
+        }
+        Spacer(modifier = Modifier.height(10.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(cardShape)
+                .background(cardBgColor)
+                .testTag("scene_details_tags_card")
+        ) {
+            cardContent()
+        }
+    }
+}
+
+@Composable
+private fun SceneStudioHierarchySection(
+    scene: StashScene,
+    primaryStudioName: String,
+    apiKey: String,
+    isBetaTest: Boolean,
+    savedStudios: List<StudioEntity>,
+    isStashDbOrJavStashScene: Boolean,
+    studioManualBgMap: Map<String, String>,
+    sharedResolvedPrimaryLogoUrl: String?,
+    onPrimaryLogoResolved: (String?) -> Unit,
+    onOpenPrimaryStudio: () -> Unit,
+    onOpenParentStudio: (parentId: String?, parentName: String) -> Unit,
+    onLongPressStudioLogo: (studioName: String, logoUrl: String?, isSexMex: Boolean) -> Unit,
+    onToggleSaveStudio: (studioId: String?, studioName: String, studioLogo: String?, isJavStash: Boolean) -> Unit,
+    onUnfollowStudio: (studioId: String?, studioName: String, isJavStash: Boolean) -> Unit
+) {
+    val palette = LocalVaultPalette.current
+    val latestSharedPrimaryLogo by rememberUpdatedState(sharedResolvedPrimaryLogoUrl)
+
+    var resolvedParentName by remember(scene.id, scene.parentStudioName) {
+        mutableStateOf(scene.parentStudioName?.trim().orEmpty())
+    }
+    var resolvedParentId by remember(scene.id, scene.parentStudioId) {
+        mutableStateOf(scene.parentStudioId?.trim())
+    }
+    val isPornhubScene = remember(scene.id, scene.studioId, primaryStudioName) {
+        com.example.network.StudioTrailerExtractor.isPornhubScene(scene) ||
+            primaryStudioName.equals("PornHub", ignoreCase = true)
+    }
+    val isXhamsterScene = remember(scene.id, scene.studioId, primaryStudioName) {
+        com.example.network.isXhamsterCatalogScene(scene) ||
+            primaryStudioName.equals("xHamster", ignoreCase = true)
+    }
+    var primaryLogoUrl by remember(scene.id, primaryStudioName, scene.studioLogo, isPornhubScene, isXhamsterScene) {
+        mutableStateOf(
+            scene.studioLogo?.trim()?.takeIf { it.isNotEmpty() }
+                ?: sharedResolvedPrimaryLogoUrl?.trim()?.takeIf { it.isNotEmpty() }
+                ?: com.example.network.StashDbApiService.getCachedStudioLogo(primaryStudioName)
+                ?: when {
+                    isPornhubScene -> com.example.network.PornhubScraper.PORNHUB_LANDSCAPE_LOGO_URL
+                    isXhamsterScene -> com.example.network.XhamsterCatalogScraper.XHAMSTER_LOGO_URL
+                    else -> null
+                }
+        )
+    }
+    LaunchedEffect(sharedResolvedPrimaryLogoUrl) {
+        if (primaryLogoUrl.isNullOrBlank() && !sharedResolvedPrimaryLogoUrl.isNullOrBlank()) {
+            primaryLogoUrl = sharedResolvedPrimaryLogoUrl
+        }
+    }
+    var parentLogoUrl by remember(scene.id, resolvedParentName) {
+        mutableStateOf(
+            if (resolvedParentName.isNotEmpty()) {
+                com.example.network.StashDbApiService.getCachedStudioLogo(resolvedParentName)
+            } else null
+        )
+    }
+
+    val studioSectionSettledState = com.example.ui.components.LocalScreenTransitionSettledState.current
+
+    LaunchedEffect(scene.id, primaryStudioName, scene.studioId, isPornhubScene, isXhamsterScene) {
+        if (isPornhubScene) {
+            if (primaryLogoUrl.isNullOrBlank()) {
+                primaryLogoUrl = com.example.network.PornhubScraper.PORNHUB_LANDSCAPE_LOGO_URL
+            }
+            return@LaunchedEffect
+        }
+        if (isXhamsterScene) {
+            if (primaryLogoUrl.isNullOrBlank()) {
+                primaryLogoUrl = com.example.network.XhamsterCatalogScraper.XHAMSTER_LOGO_URL
+            }
+            return@LaunchedEffect
+        }
+        com.example.ui.components.awaitScreenTransitionSettled(studioSectionSettledState)
+        if (primaryLogoUrl.isNullOrBlank() && !latestSharedPrimaryLogo.isNullOrBlank()) {
+            primaryLogoUrl = latestSharedPrimaryLogo
+        }
+        if (primaryLogoUrl.isNullOrBlank() &&
+            primaryStudioName.isNotBlank() &&
+            !primaryStudioName.equals("SexMex", ignoreCase = true)
+        ) {
+            val resolved = com.example.network.StashDbApiService.resolveStudioLogoFromStashDb(
+                studioName = primaryStudioName,
+                apiKey = apiKey,
+                isJavStash = scene.isJavStash
+            )
+            primaryLogoUrl = resolved
+            if (!resolved.isNullOrBlank()) {
+                onPrimaryLogoResolved(resolved)
+            }
+        }
+        if (resolvedParentName.isBlank() &&
+            !scene.studioId.isNullOrBlank() &&
+            !scene.studioId.equals("sexmex", ignoreCase = true)
+        ) {
+            val studioDetails = com.example.network.StashDbApiService.findStudio(
+                id = scene.studioId,
+                apiKey = apiKey,
+                isJavStash = scene.isJavStash
+            )
+            if (studioDetails != null) {
+                if (primaryLogoUrl.isNullOrBlank() && !studioDetails.logoUrl.isNullOrBlank()) {
+                    primaryLogoUrl = studioDetails.logoUrl
+                    onPrimaryLogoResolved(studioDetails.logoUrl)
+                }
+                if (!studioDetails.parentName.isNullOrBlank()) {
+                    resolvedParentName = studioDetails.parentName.trim()
+                }
+                if (resolvedParentId.isNullOrBlank() && !studioDetails.parentId.isNullOrBlank()) {
+                    resolvedParentId = studioDetails.parentId.trim()
+                }
+                if (parentLogoUrl.isNullOrBlank() && !studioDetails.parentLogoUrl.isNullOrBlank()) {
+                    parentLogoUrl = studioDetails.parentLogoUrl.trim()
+                }
+            }
+        }
+        if (resolvedParentName.isNotBlank() && parentLogoUrl.isNullOrBlank()) {
+            parentLogoUrl = com.example.network.StashDbApiService.resolveStudioLogoFromStashDb(
+                studioName = resolvedParentName,
+                apiKey = apiKey,
+                isJavStash = scene.isJavStash
+            )
+        }
+    }
+
+    val hasParentStudio = resolvedParentName.isNotEmpty() &&
+        !resolvedParentName.equals(primaryStudioName, ignoreCase = true)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("scene_details_studio_section")
+    ) {
+        Text(
+            text = stringResource(R.string.scene_details_studio_heading),
+            color = palette.textPrimary,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Spacer(modifier = Modifier.height(14.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val isPrimarySexMex = primaryStudioName.equals("SexMex", ignoreCase = true)
+            val isPrimarySaved = remember(primaryStudioName, scene.studioId, scene.isJavStash, savedStudios) {
+                val targetName = primaryStudioName.trim().lowercase(Locale.US)
+                val targetId = scene.studioId?.trim().orEmpty()
+                savedStudios.any { studio ->
+                    studio.isJavStash == scene.isJavStash && (
+                        (targetName.isNotEmpty() && studio.name.trim().lowercase(Locale.US) == targetName) ||
+                            (targetId.isNotEmpty() && studio.stashDbId?.trim() == targetId)
+                        )
+                }
+            }
+            SceneStudioItem(
+                label = stringResource(R.string.scene_details_studio_heading),
+                labelColor = palette.textSecondary,
+                studioName = primaryStudioName,
+                logoUrl = primaryLogoUrl,
+                manualBgColorHex = studioManualBgMap[normalizeStudioConfigKey(primaryStudioName)],
+                isSexMex = isPrimarySexMex,
+                isBetaTest = isBetaTest,
+                isStashDbOrJavStashScene = isStashDbOrJavStashScene,
+                isStudioSaved = isPrimarySaved,
+                onClick = onOpenPrimaryStudio,
+                onLogoLongClick = {
+                    onLongPressStudioLogo(primaryStudioName, primaryLogoUrl, isPrimarySexMex)
+                },
+                onToggleSave = {
+                    onToggleSaveStudio(scene.studioId, primaryStudioName, primaryLogoUrl, scene.isJavStash)
+                },
+                onUnfollow = {
+                    onUnfollowStudio(scene.studioId, primaryStudioName, scene.isJavStash)
+                },
+                testTag = "scene_details_primary_studio_card",
+                modifier = if (hasParentStudio) Modifier.weight(1f) else Modifier.wrapContentWidth()
+            )
+
+            if (hasParentStudio) {
+                Box(
+                    modifier = Modifier
+                        .width(1.dp)
+                        .height(44.dp)
+                        .background(palette.border.copy(alpha = 0.42f))
+                )
+
+                val isParentSexMex = resolvedParentName.equals("SexMex", ignoreCase = true)
+                val isParentSaved = remember(resolvedParentName, resolvedParentId, scene.isJavStash, savedStudios) {
+                    val targetName = resolvedParentName.trim().lowercase(Locale.US)
+                    val targetParentId = resolvedParentId?.trim().orEmpty()
+                    savedStudios.any { studio ->
+                        studio.isJavStash == scene.isJavStash && (
+                            (targetName.isNotEmpty() && studio.name.trim().lowercase(Locale.US) == targetName) ||
+                                (targetParentId.isNotEmpty() && studio.stashDbId?.trim() == targetParentId)
+                            )
+                    }
+                }
+                SceneStudioItem(
+                    label = stringResource(R.string.scene_details_studio_part_of),
+                    labelColor = palette.textSecondary,
+                    studioName = resolvedParentName,
+                    logoUrl = parentLogoUrl,
+                    manualBgColorHex = studioManualBgMap[normalizeStudioConfigKey(resolvedParentName)],
+                    isSexMex = isParentSexMex,
+                    isBetaTest = isBetaTest,
+                    isStashDbOrJavStashScene = isStashDbOrJavStashScene,
+                    isStudioSaved = isParentSaved,
+                    onClick = {
+                        onOpenParentStudio(resolvedParentId, resolvedParentName)
+                    },
+                    onLogoLongClick = {
+                        onLongPressStudioLogo(resolvedParentName, parentLogoUrl, isParentSexMex)
+                    },
+                    onToggleSave = {
+                        onToggleSaveStudio(resolvedParentId, resolvedParentName, parentLogoUrl, scene.isJavStash)
+                    },
+                    onUnfollow = {
+                        onUnfollowStudio(resolvedParentId, resolvedParentName, scene.isJavStash)
+                    },
+                    testTag = "scene_details_parent_studio_card",
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun SceneStudioItem(
+    label: String,
+    labelColor: Color,
+    studioName: String,
+    logoUrl: String?,
+    manualBgColorHex: String?,
+    isSexMex: Boolean,
+    isBetaTest: Boolean,
+    isStashDbOrJavStashScene: Boolean,
+    isStudioSaved: Boolean,
+    onClick: () -> Unit,
+    onLogoLongClick: () -> Unit,
+    onToggleSave: () -> Unit,
+    onUnfollow: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val palette = LocalVaultPalette.current
+    val accent = LocalAccentColor.current
+    val isLight = isAppLightTheme()
+
+    var isLogoError by remember(logoUrl) { mutableStateOf(false) }
+    val cleanLogoUrl = remember(logoUrl) {
+        logoUrl?.trim()?.replace("http://", "https://")?.takeIf { it.isNotEmpty() }
+    }
+    val hasVisualLogo = (!cleanLogoUrl.isNullOrBlank() && !isLogoError) || isSexMex
+    val bgResolution = rememberResolvedStudioCircleBackground(
+        logoUrl = cleanLogoUrl,
+        fallbackDrawableRes = if (cleanLogoUrl.isNullOrBlank() && isSexMex) R.drawable.ic_sexmex else null,
+        manualBgColorHex = manualBgColorHex
+    )
+    val circleBgColor = if (hasVisualLogo) bgResolution.color else palette.cardBg
+    val circleBorderColor = if (hasVisualLogo) {
+        if (isLight) Color.Black.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.55f)
+    } else {
+        palette.border.copy(alpha = 0.5f)
+    }
+
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 6.dp, horizontal = 4.dp)
+            .testTag(testTag),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Box(
+            modifier = Modifier.size(66.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(CircleShape)
+                    .background(circleBgColor)
+                    .combinedClickable(
+                        onClick = onClick,
+                        onLongClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onLogoLongClick()
+                        }
+                    )
+                    .border(1.5.dp, circleBorderColor, CircleShape)
+                    .testTag("${testTag}_logo"),
+                contentAlignment = Alignment.Center
+            ) {
+                when {
+                    !cleanLogoUrl.isNullOrBlank() && !isLogoError -> {
+                        val studioLogoRequest = remember(cleanLogoUrl, context) {
+                            ImageRequest.Builder(context)
+                                .data(cleanLogoUrl)
+                                .size(264, 264)
+                                .precision(coil.size.Precision.INEXACT)
+                                .allowHardware(true)
+                                .memoryCacheKey(cleanLogoUrl)
+                                .diskCacheKey(cleanLogoUrl)
+                                .crossfade(true)
+                                .build()
+                        }
+                        AsyncImage(
+                            model = studioLogoRequest,
+                            contentDescription = studioName,
+                            contentScale = ContentScale.Fit,
+                            onError = { isLogoError = true },
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(7.dp)
+                                .privacyImageBlur(isBetaTest)
+                        )
+                    }
+                    isSexMex -> {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_sexmex),
+                            contentDescription = studioName,
+                            tint = Color.Unspecified,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(7.dp)
+                                .privacyImageBlur(isBetaTest)
+                        )
+                    }
+                    else -> {
+                        val initials = remember(studioName) {
+                            studioName.trim()
+                                .split(" ", "-", "_")
+                                .take(2)
+                                .mapNotNull { it.firstOrNull()?.uppercaseChar() }
+                                .joinToString("")
+                                .ifBlank { "S" }
+                        }
+                        Text(
+                            text = initials,
+                            color = accent,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
+            }
+
+            if (isStashDbOrJavStashScene && !isSexMex) {
+                FollowStatusBadge(
+                    isSaved = isStudioSaved,
+                    onClick = {
+                        if (isStudioSaved) {
+                            onUnfollow()
+                        } else {
+                            onToggleSave()
+                        }
+                    },
+                    testTag = if (isStudioSaved) "${testTag}_favorite_badge" else "${testTag}_add_badge",
+                    favoriteContentDescription = stringResource(R.string.scene_details_favorite_studio_cd),
+                    followContentDescription = stringResource(R.string.scene_details_follow_studio_cd),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .offset(x = 14.3.dp, y = 14.3.dp)
+                )
+            }
+        }
+
+        Column(
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Text(
+                text = label,
+                color = labelColor,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                text = studioName,
+                color = palette.textPrimary,
+                fontSize = 15.5.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+@Composable
+private fun FollowStatusBadge(
+    isSaved: Boolean,
+    onClick: () -> Unit,
+    testTag: String,
+    favoriteContentDescription: String,
+    followContentDescription: String,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalVaultPalette.current
+    val accent = LocalAccentColor.current
+    val isLight = isAppLightTheme()
+    val haptic = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+
+    val pressScale by animateFloatAsState(
+        targetValue = if (isPressed) 0.84f else 1f,
+        animationSpec = spring(
+            dampingRatio = 0.6f,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "follow_badge_press_scale"
+    )
+
+    val popScale = remember { Animatable(1f) }
+    var previousSaved by remember { mutableStateOf(isSaved) }
+    LaunchedEffect(isSaved) {
+        if (isSaved && !previousSaved) {
+            popScale.snapTo(0.86f)
+            popScale.animateTo(
+                targetValue = 1.18f,
+                animationSpec = spring(
+                    dampingRatio = 0.44f,
+                    stiffness = Spring.StiffnessMedium
+                )
+            )
+            popScale.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = 0.66f,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
+        } else if (!isSaved && previousSaved) {
+            popScale.snapTo(0.9f)
+            popScale.animateTo(
+                targetValue = 1f,
+                animationSpec = spring(
+                    dampingRatio = 0.7f,
+                    stiffness = Spring.StiffnessMediumLow
+                )
+            )
+        }
+        previousSaved = isSaved
+    }
+
+    val colorScheme = MaterialTheme.colorScheme
+    val roseHeartBg = colorScheme.error
+    val heartIconTint = colorScheme.onError
+    val unfollowedSurface = if (isLight) colorScheme.surface else palette.cardBg
+    val badgeBgColor by animateColorAsState(
+        targetValue = if (isSaved) roseHeartBg else unfollowedSurface,
+        animationSpec = tween(durationMillis = 260, easing = AppMotion.SmoothEaseOut),
+        label = "follow_badge_bg"
+    )
+    val innerRingColor by animateColorAsState(
+        targetValue = if (isSaved) heartIconTint.copy(alpha = 0.30f) else accent.copy(alpha = 0.60f),
+        animationSpec = tween(durationMillis = 260, easing = AppMotion.SmoothEaseOut),
+        label = "follow_badge_inner_ring"
+    )
+    val glossAlpha by animateFloatAsState(
+        targetValue = if (isSaved) 0.24f else 0f,
+        animationSpec = tween(durationMillis = 260, easing = AppMotion.SmoothEaseOut),
+        label = "follow_badge_gloss"
+    )
+
+    Box(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .size(36.dp)
+            .clip(CircleShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = ripple(bounded = false, radius = 18.dp),
+                role = Role.Button
+            ) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
+            .testTag(testTag),
+        contentAlignment = Alignment.Center
+    ) {
+        Box(
+            modifier = Modifier
+                .size(25.dp)
+                .graphicsLayer {
+                    val combinedScale = pressScale * popScale.value
+                    scaleX = combinedScale
+                    scaleY = combinedScale
+                }
+                .shadow(
+                    elevation = 4.dp,
+                    shape = CircleShape,
+                    ambientColor = if (isSaved) roseHeartBg.copy(alpha = 0.45f) else Color.Black.copy(alpha = 0.32f),
+                    spotColor = if (isSaved) roseHeartBg.copy(alpha = 0.45f) else Color.Black.copy(alpha = 0.32f)
+                )
+                .clip(CircleShape)
+                .background(palette.bg)
+                .padding(2.dp)
+                .clip(CircleShape)
+                .background(badgeBgColor)
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = glossAlpha),
+                            Color.Transparent
+                        )
+                    )
+                )
+                .border(width = 1.dp, color = innerRingColor, shape = CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            AnimatedContent(
+                targetState = isSaved,
+                transitionSpec = {
+                    (fadeIn(animationSpec = tween(220, easing = AppMotion.SmoothEaseOut)) +
+                        scaleIn(
+                            initialScale = 0.42f,
+                            animationSpec = spring(
+                                dampingRatio = 0.54f,
+                                stiffness = Spring.StiffnessMediumLow
+                            )
+                        )) togetherWith
+                        (fadeOut(animationSpec = tween(140, easing = AppMotion.SmoothEaseOut)) +
+                            scaleOut(
+                                targetScale = 0.42f,
+                                animationSpec = tween(140, easing = AppMotion.SmoothEaseOut)
+                            )) using SizeTransform(clip = false)
+                },
+                contentAlignment = Alignment.Center,
+                label = "follow_badge_icon_transition"
+            ) { saved ->
+                if (saved) {
+                    Icon(
+                        imageVector = appIcon(AppIconRole.HEART, isActive = true),
+                        contentDescription = favoriteContentDescription,
+                        tint = heartIconTint,
+                        modifier = Modifier.size(11.5.dp)
+                    )
+                } else {
+                    Icon(
+                        imageVector = appIcon(AppIconRole.ADD, isActive = true),
+                        contentDescription = followContentDescription,
+                        tint = accent,
+                        modifier = Modifier.size(11.5.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun SceneDetailsHeroCoverShimmer(
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalVaultPalette.current
+    val isLight = isAppLightTheme()
+    val baseColor = palette.cardBg
+    val highlightColor = remember(palette.skeletonBg, palette.textSecondary, isLight) {
+        if (isLight) {
+            palette.skeletonBg.copy(alpha = 0.72f)
+        } else {
+            palette.skeletonBg.copy(alpha = 0.62f)
+        }
+    }
+    val sheenColor = remember(palette.textPrimary, isLight) {
+        if (isLight) {
+            Color.White.copy(alpha = 0.52f)
+        } else {
+            palette.textPrimary.copy(alpha = 0.09f)
+        }
+    }
+
+    val infiniteTransition = rememberInfiniteTransition(
+        label = "scene_details_hero_shimmer_transition"
+    )
+    val shimmerProgress = infiniteTransition.animateFloat(
+        initialValue = -0.35f,
+        targetValue = 1.35f,
+        animationSpec = infiniteRepeatable(
+            animation = tween<Float>(
+                durationMillis = 1250,
+                easing = LinearEasing
+            ),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "scene_details_hero_shimmer_progress"
+    )
+
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    androidx.compose.foundation.Canvas(modifier = modifier) {
+        val width = size.width
+        val height = size.height
+        drawRect(color = baseColor)
+        drawRect(color = highlightColor.copy(alpha = 0.35f))
+        if (width > 0f && height > 0f) {
+            val bandWidth = width * 0.55f
+            val effectiveProgress = if (isRtl) 1f - shimmerProgress.value else shimmerProgress.value
+            val centerX = effectiveProgress * width
+            drawRect(
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        sheenColor,
+                        Color.Transparent
+                    ),
+                    start = androidx.compose.ui.geometry.Offset(centerX - bandWidth, 0f),
+                    end = androidx.compose.ui.geometry.Offset(centerX + bandWidth, height * 0.35f)
+                )
+            )
+        }
+    }
+}
